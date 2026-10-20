@@ -19,10 +19,13 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import time
 
 POLL_SECONDS = 3
 DEADLINE_SECONDS = 540
+# Small pages: full session histories can exceed 100KB and get truncated.
+PAGE_LIMIT = 10
 
 
 class LocalUpstreamError(Exception):
@@ -123,6 +126,33 @@ def _assistant_text(messages, since):
     return "\n".join(out)
 
 
+def _fresh_assistant_text(sid, since):
+    """Fetch recent assistant messages (newest-first page) and return the
+    fresh ones in chronological order. Raises ModelError when unreadable."""
+    try:
+        page = _run("session.message.list", "--param", "sessionID=" + sid,
+                    "--param", "type=assistant",
+                    "--param", "limit=%d" % PAGE_LIMIT,
+                    "--param", "order=desc")["data"]
+    except LocalUpstreamError as e:
+        raise ModelError("could not read opencode reply: %s" % e)
+    fresh = [m for m in page
+             if isinstance(m, dict)
+             and (m.get("time") or {}).get("created", 0) >= since]
+    fresh.sort(key=lambda m: (m.get("time") or {}).get("created", 0))
+    return _assistant_text(fresh, since).strip()
+
+
+def _timeout_error(sid):
+    """Deadline hit: 429 when the service is alive (turn still running),
+    fallback-eligible only when the service itself died."""
+    try:
+        _run("session.get", "--param", "sessionID=" + sid)
+    except LocalUpstreamError as e:
+        return LocalUpstreamError("local opencode turn timed out (%s)" % e)
+    return ModelError("opencode turn timed out; retry")
+
+
 def complete(upstream_model, prompt_text):
     """One full turn through the local OpenCode service. Returns reply text.
 
@@ -143,19 +173,26 @@ def complete(upstream_model, prompt_text):
         deadline = time.monotonic() + DEADLINE_SECONDS
         while True:
             if time.monotonic() > deadline:
-                raise LocalUpstreamError("local opencode turn timed out")
+                raise _timeout_error(sid)
             time.sleep(POLL_SECONDS)
-            msgs = _run("session.message.list",
-                        "--param", "sessionID=" + sid)["data"]
-            idle = [m for m in msgs
+            try:
+                page = _run("session.message.list",
+                            "--param", "sessionID=" + sid,
+                            "--param", "limit=%d" % PAGE_LIMIT,
+                            "--param", "order=desc")["data"]
+            except LocalUpstreamError as e:
+                # Transient read failure (e.g. truncated page); retry next
+                # poll unless the deadline hits.
+                sys.stderr.write("  oc: poll retry (%s)\n" % e)
+                continue
+            idle = [m for m in page
                     if isinstance(m, dict) and m.get("type") == "idle"
                     and (m.get("time") or {}).get("created", 0) >= before]
             if not idle:
                 continue
             outcome = idle[-1].get("outcome")
-            text = _assistant_text(msgs, before).strip()
             if outcome == "succeeded":
-                return text or "(empty reply)"
+                return _fresh_assistant_text(sid, before) or "(empty reply)"
             err = idle[-1].get("error") or {}
             detail = err.get("message") or outcome or "unknown error"
             raise ModelError("opencode %s: %s" % (upstream_model, detail))

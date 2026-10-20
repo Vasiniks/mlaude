@@ -65,10 +65,10 @@ class AssistantTextTests(unittest.TestCase):
 
 class ErrorKindTests(unittest.TestCase):
     def test_failed_outcome_is_model_error(self):
-        calls = {"n": 0}
+        seen = []
 
         def fake_run(*args):
-            calls["n"] += 1
+            seen.append(args)
             if args[0] == "session.create":
                 return {"data": {"id": "ses_test"}}
             if args[0] == "session.message.list":
@@ -84,6 +84,63 @@ class ErrorKindTests(unittest.TestCase):
                 oc_local.complete("beam-free", "hi")
         finally:
             oc_local._run = real
+        # Small newest-first pages, never the full history.
+        poll = [a for a in seen if a[0] == "session.message.list"][0]
+        self.assertIn("order=desc", poll)
+        self.assertTrue(any(a.startswith("limit=") for a in poll))
+
+    def test_success_returns_text_chronological(self):
+        def fake_run(*args):
+            if args[0] == "session.create":
+                return {"data": {"id": "ses_test"}}
+            if args[0] == "session.message.list":
+                if "type=assistant" in args:
+                    return {"data": [
+                        {"type": "assistant",
+                         "time": {"created": 9999999999999},
+                         "content": [{"type": "text", "text": "B"}]},
+                        {"type": "assistant",
+                         "time": {"created": 9999999999998},
+                         "content": [{"type": "text", "text": "A"}]}]}
+                return {"data": [
+                    {"type": "idle", "time": {"created": 9999999999999},
+                     "outcome": "succeeded"}]}
+            return {"data": {}}
+
+        oc_local._run, real = fake_run, oc_local._run
+        try:
+            self.assertEqual(oc_local.complete("glm-x", "hi"), "A\nB")
+        finally:
+            oc_local._run = real
+
+    def test_truncated_page_retried_not_fatal(self):
+        state = {"polls": 0}
+
+        def fake_run(*args):
+            if args[0] == "session.create":
+                return {"data": {"id": "ses_test"}}
+            if args[0] == "session.message.list":
+                state["polls"] += 1
+                if state["polls"] == 1 and "type=assistant" not in args:
+                    raise oc_local.LocalUpstreamError("bad JSON: truncated")
+                if "type=assistant" in args:
+                    return {"data": [
+                        {"type": "assistant",
+                         "time": {"created": 9999999999999},
+                         "content": [{"type": "text", "text": "recovered"}]}]}
+                return {"data": [
+                    {"type": "idle", "time": {"created": 9999999999999},
+                     "outcome": "succeeded"}]}
+            return {"data": {}}
+
+        oc_local._run, real = fake_run, oc_local._run
+        oc_local.POLL_SECONDS, saved = 0, oc_local.POLL_SECONDS
+        try:
+            self.assertEqual(oc_local.complete("glm-x", "hi"), "recovered")
+        finally:
+            oc_local._run = real
+            oc_local.POLL_SECONDS = saved
+        self.assertGreaterEqual(state["polls"], 2)
 
     def test_infra_failure_is_local_upstream_error(self):
         import oc_local as m
