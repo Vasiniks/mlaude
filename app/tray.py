@@ -4,16 +4,16 @@ Nothing here imports at module load: available() probes, build_icon()
 draws, run_tray() blocks on the icon loop. Any failure degrades to False
 and the app runs headless with the dashboard as its control surface.
 
-On macOS the status bar icon is a *template* image: black glyph on
-transparent, marked as isTemplate so the system tints it for light/dark
-menu bars automatically. We still keep the dark-rounded-square variant
-for non-mac use (Windows/Linux notification area).
+On macOS the menu bar icon is blue (not a template) so it stands out
+in both light and dark menu bars. setTemplate_(False) ensures it keeps
+its color.
 """
 import re
 import sys
 import threading
 
 SIZE = 64
+BLUE = (36, 86, 230, 255)  # #2456e6 — dashboard accent, pops on light & dark
 
 # Trefoil-knot brand mark — same Opus glyph as dashboard header + favicon
 # (24x24 viewBox). Stored as path data and rasterized with Pillow so the
@@ -168,28 +168,25 @@ def _draw_trefoil_lines(draw, subpaths, pad, span, width, color):
                           x + width / 2, y + width / 2], fill=color)
 
 
-def build_icon(*, template=False):
-    """Build the tray icon.
-
-    template=False → white glyph on dark rounded square (Windows/Linux).
-    template=True  → black glyph on transparent (macOS NSStatusBar template).
-    """
+def build_icon():
+    """Blue trefoil on transparent — pops on both light & dark menu bars."""
     from PIL import Image, ImageDraw  # noqa: F811
 
     subs = _parse_trefoil(TREFOIL_PATH)
 
-    if template:
-        # macOS menu bar: glyph is the only thing; system tints it.
-        # Size 36 gives headroom for the stroke when pystray resizes to
-        # status_bar.thickness() (~22) — avoids heavy downsample.
-        sz = 36
-        img = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
-        d = ImageDraw.Draw(img)
-        _draw_trefoil_lines(d, subs, pad=4, span=sz - 8, width=3,
-                            color=(0, 0, 0, 255))
-        img.info["is_template"] = True
-        return img
+    # 36px gives headroom when pystray downscales to status_bar.thickness() (~22)
+    sz = 36
+    img = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    _draw_trefoil_lines(d, subs, pad=3, span=sz - 6, width=3, color=BLUE)
+    return img
 
+
+def build_icon_legacy_box():
+    """White trefoil on dark rounded square — kept for non-mac fallback if needed."""
+    from PIL import Image, ImageDraw  # noqa: F811
+
+    subs = _parse_trefoil(TREFOIL_PATH)
     img = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     d.rounded_rectangle([2, 2, SIZE - 3, SIZE - 3], radius=15,
@@ -206,8 +203,7 @@ def run_tray(callbacks):
     try:
         import pystray
 
-        is_mac = sys.platform == "darwin"
-        image = build_icon(template=is_mac)
+        image = build_icon()
         items = [
             pystray.MenuItem("Open dashboard",
                              lambda icon, item: callbacks["open"]()),
@@ -218,30 +214,28 @@ def run_tray(callbacks):
             pystray.MenuItem("Quit",
                              lambda icon, item: _quit(icon, callbacks)),
         ]
-        icon = pystray.Icon("mlaude", image, "mlaude router",
-                            pystray.Menu(*items))
+        tray_icon = pystray.Icon("mlaude", image, "mlaude router",
+                                 pystray.Menu(*items))
 
-        # On macOS, mark the NSImage as template so it auto-tints for
-        # light/dark menu bars and after the first frame is shown.
-        if is_mac:
+        # Ensure macOS does NOT treat it as a template (we want the blue).
+        if sys.platform == "darwin":
             try:
-                orig_assert = icon._assert_image  # type: ignore[attr-defined]
+                orig_assert = tray_icon._assert_image  # type: ignore[attr-defined]
 
-                def _templated_assert_image():
+                def _colored_assert_image():
                     orig_assert()
                     try:
-                        # icon._icon_image is set by orig_assert
-                        ns_img = icon._icon_image
+                        ns_img = tray_icon._icon_image
                         if ns_img is not None:
-                            ns_img.setTemplate_(True)
+                            ns_img.setTemplate_(False)
                     except Exception:
                         pass
 
-                icon._assert_image = _templated_assert_image  # type: ignore[method-assign]
+                tray_icon._assert_image = _colored_assert_image  # type: ignore[method-assign]
             except Exception:
                 pass
 
-        icon.run()
+        tray_icon.run()
         return True
     except Exception:
         return False
