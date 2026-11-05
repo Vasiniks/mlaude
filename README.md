@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/logo.svg" width="120" height="120" alt="mlaude logo">
+<img src="assets/logo.svg" width="240" alt="mlaude logo">
 
 # mlaude
 

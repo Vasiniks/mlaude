@@ -3,15 +3,21 @@
 Nothing here imports at module load: available() probes, build_icon()
 draws, run_tray() blocks on the icon loop. Any failure degrades to False
 and the app runs headless with the dashboard as its control surface.
+
+On macOS the status bar icon is a *template* image: black glyph on
+transparent, marked as isTemplate so the system tints it for light/dark
+menu bars automatically. We still keep the dark-rounded-square variant
+for non-mac use (Windows/Linux notification area).
 """
 import re
+import sys
 import threading
 
 SIZE = 64
 
-# Trefoil-knot brand mark: the same Opus glyph as the dashboard header +
-# favicon (24x24 viewBox). Stored as path data and rasterized with Pillow,
-# so the tray needs no extra dependencies or image files.
+# Trefoil-knot brand mark — same Opus glyph as dashboard header + favicon
+# (24x24 viewBox). Stored as path data and rasterized with Pillow so the
+# tray needs no extra image files.
 TREFOIL_VIEWBOX = 24.0
 TREFOIL_PATH = (
     "M20.08 13.21C20.19 13.35 20.57 13.75 20.77 14.03C20.97 14.32 21.15 "
@@ -54,11 +60,7 @@ _TOKEN = re.compile(r"[MmCcLlZz]|" + _FLOAT)
 
 
 def _parse_trefoil(path):
-    """SVG M/C/L/Z path data -> list of subpaths (each a point list).
-
-    Relative commands are offset from the pen; close (Z) re-joins the
-    subpath start. Raises ValueError on anything else.
-    """
+    """SVG M/C/L/Z path data -> list of subpaths (each a point list)."""
     subs, cur, pen, start = [], None, (0.0, 0.0), None
     nums, cmd = [], None
 
@@ -151,27 +153,49 @@ def available():
     return True
 
 
-def build_icon():
-    """White trefoil-knot brand mark on an ink rounded square."""
-    from PIL import Image, ImageDraw
-    img = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    d.rounded_rectangle([2, 2, SIZE - 3, SIZE - 3], radius=15,
-                        fill=(22, 33, 45, 255))
-    pad, width = 12, 4
-    span = SIZE - 2 * pad
-    for sub in _parse_trefoil(TREFOIL_PATH):
+def _draw_trefoil_lines(draw, subpaths, pad, span, width, color):
+    """Draw trefoil subpaths + round caps onto a Pillow ImageDraw."""
+    for sub in subpaths:
         flat = []
         for p in sub:
             flat += [pad + p[0] / TREFOIL_VIEWBOX * span,
                      pad + p[1] / TREFOIL_VIEWBOX * span]
-        d.line(flat, fill="white", width=width, joint="curve")
-        # Round caps (Pillow lines end square): dots at both ends.
+        draw.line(flat, fill=color, width=width, joint="curve")
         for p in (sub[0], sub[-1]):
             x = pad + p[0] / TREFOIL_VIEWBOX * span
             y = pad + p[1] / TREFOIL_VIEWBOX * span
-            d.ellipse([x - width / 2, y - width / 2,
-                       x + width / 2, y + width / 2], fill="white")
+            draw.ellipse([x - width / 2, y - width / 2,
+                          x + width / 2, y + width / 2], fill=color)
+
+
+def build_icon(*, template=False):
+    """Build the tray icon.
+
+    template=False → white glyph on dark rounded square (Windows/Linux).
+    template=True  → black glyph on transparent (macOS NSStatusBar template).
+    """
+    from PIL import Image, ImageDraw  # noqa: F811
+
+    subs = _parse_trefoil(TREFOIL_PATH)
+
+    if template:
+        # macOS menu bar: glyph is the only thing; system tints it.
+        # Size 36 gives headroom for the stroke when pystray resizes to
+        # status_bar.thickness() (~22) — avoids heavy downsample.
+        sz = 36
+        img = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        _draw_trefoil_lines(d, subs, pad=4, span=sz - 8, width=3,
+                            color=(0, 0, 0, 255))
+        img.info["is_template"] = True
+        return img
+
+    img = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle([2, 2, SIZE - 3, SIZE - 3], radius=15,
+                        fill=(22, 33, 45, 255))
+    _draw_trefoil_lines(d, subs, pad=12, span=SIZE - 24, width=4,
+                        color=(255, 255, 255, 255))
     return img
 
 
@@ -181,7 +205,9 @@ def run_tray(callbacks):
         return False
     try:
         import pystray
-        image = build_icon()
+
+        is_mac = sys.platform == "darwin"
+        image = build_icon(template=is_mac)
         items = [
             pystray.MenuItem("Open dashboard",
                              lambda icon, item: callbacks["open"]()),
@@ -194,6 +220,27 @@ def run_tray(callbacks):
         ]
         icon = pystray.Icon("mlaude", image, "mlaude router",
                             pystray.Menu(*items))
+
+        # On macOS, mark the NSImage as template so it auto-tints for
+        # light/dark menu bars and after the first frame is shown.
+        if is_mac:
+            try:
+                orig_assert = icon._assert_image  # type: ignore[attr-defined]
+
+                def _templated_assert_image():
+                    orig_assert()
+                    try:
+                        # icon._icon_image is set by orig_assert
+                        ns_img = icon._icon_image
+                        if ns_img is not None:
+                            ns_img.setTemplate_(True)
+                    except Exception:
+                        pass
+
+                icon._assert_image = _templated_assert_image  # type: ignore[method-assign]
+            except Exception:
+                pass
+
         icon.run()
         return True
     except Exception:
