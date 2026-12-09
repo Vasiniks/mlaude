@@ -97,6 +97,122 @@ class ApplyTests(unittest.TestCase):
         self.assertIn("oc-gone-free", models)
 
 
+META_IDS = ["muse-ember-1.1", "muse-ember-1.0", "muse-wonder-1.0", "sam-3.1",
+            "muse-spark-1.3-contributor", "muse-voice-transcribe-1.0",
+            "muse-spark-1.3", "muse-image-1.0", "muse-spark-1.2-contributor",
+            "muse-spark-1.2", "muse-spark-1.1"]
+
+
+class MuseTests(unittest.TestCase):
+    def test_latest_per_family_and_mode_chat_only(self):
+        self.assertEqual(sync.latest_muse(META_IDS), [
+            "muse-ember-1.1", "muse-spark-1.3", "muse-spark-1.3-contributor",
+            "muse-wonder-1.0"])
+
+    def test_versions_compare_numerically(self):
+        self.assertEqual(sync.latest_muse(["muse-spark-1.9", "muse-spark-1.10"]),
+                         ["muse-spark-1.10"])
+
+    def test_new_family_is_picked_up(self):
+        self.assertIn("muse-wonder-full-1.0",
+                      sync.latest_muse(META_IDS + ["muse-wonder-full-1.0"]))
+
+    def test_entry_label_and_context(self):
+        e = sync.muse_entry("muse-spark-1.3-contributor")
+        self.assertEqual(e["label"], "Muse Spark 1.3 (contributor)")
+        self.assertIn("1,048,576", e["description"])
+        self.assertEqual(sync.muse_entry("muse-wonder-full-1.0")["label"],
+                         "Muse Wonder Full 1.0")
+
+    def test_apply_adds_latest_and_raises_context(self):
+        path = settings_file({"env": {"CLAUDE_CODE_MAX_CONTEXT_TOKENS": "1000000"},
+                              "modelPicker": {"options": [
+                                  {"model": "oc-beam-free", "label": "beam-free"}]}})
+        diff = sync.apply_muse(META_IDS, path)
+        self.assertEqual(sorted(diff["added"]), sync.latest_muse(META_IDS))
+        cur = json.load(open(path, encoding="utf-8"))
+        self.assertEqual(cur["env"]["CLAUDE_CODE_MAX_CONTEXT_TOKENS"], "1048576")
+        self.assertIn("oc-beam-free",
+                      [o["model"] for o in cur["modelPicker"]["options"]])
+
+    def test_apply_never_lowers_context(self):
+        path = settings_file({"env": {"CLAUDE_CODE_MAX_CONTEXT_TOKENS": "2000000"}})
+        sync.apply_muse(META_IDS, path)
+        cur = json.load(open(path, encoding="utf-8"))
+        self.assertEqual(cur["env"]["CLAUDE_CODE_MAX_CONTEXT_TOKENS"], "2000000")
+
+    def test_second_run_is_noop(self):
+        path = settings_file({})
+        sync.apply_muse(META_IDS, path)
+        before = open(path, encoding="utf-8").read()
+        diff = sync.apply_muse(META_IDS, path)
+        self.assertEqual(diff, {"added": [], "updated": [], "pruned": []})
+        self.assertEqual(open(path, encoding="utf-8").read(), before)
+
+    def test_prune_keeps_older_listed_drops_delisted(self):
+        path = settings_file({"modelPicker": {"options": [
+            {"model": "muse-spark-1.2", "label": "old but listed"},
+            {"model": "muse-spark-0.9", "label": "gone"},
+            {"model": "oc-gone-free", "label": "x"}]}})
+        diff = sync.apply_muse(META_IDS, path, prune=True)
+        self.assertEqual(diff["pruned"], ["muse-spark-0.9"])
+        models = [o["model"] for o in json.load(
+            open(path, encoding="utf-8"))["modelPicker"]["options"]]
+        self.assertIn("muse-spark-1.2", models)
+        self.assertIn("oc-gone-free", models)
+
+    def test_main_syncs_muse_from_meta_url(self):
+        path = settings_file({})
+        rc = sync.main(["--skip-oc", "--meta-url",
+                        models_url({"data": [{"id": i} for i in META_IDS]}),
+                        "--meta-key", "test", "--settings", path])
+        self.assertEqual(rc, 0)
+        models = [o["model"] for o in json.load(
+            open(path, encoding="utf-8"))["modelPicker"]["options"]]
+        self.assertEqual(sorted(models), sync.latest_muse(META_IDS))
+
+
+class LabelTests(unittest.TestCase):
+    def test_label_uses_name_without_free_and_context(self):
+        e = sync.entry_for("deepseek-v4.1-flash-free", {
+            "name": "DeepSeek V4.1 Flash Free", "limit": {"context": 200000}})
+        self.assertEqual(e["label"], "DeepSeek V4.1 Flash")
+        self.assertEqual(e["description"],
+                         "OpenCode free · 200K context (200,000)")
+
+    def test_label_fallback_prettifies_id(self):
+        e = sync.entry_for("deepseek-v4.1-flash-free")
+        self.assertEqual(e["label"], "Deepseek V4.1 Flash")
+        self.assertEqual(e["description"], "OpenCode free")
+
+    def test_clashing_label_gets_source(self):
+        path = settings_file({"modelPicker": {"options": [
+            {"model": "muse-ember-1.1", "label": "Muse Ember 1.1"}]}})
+        sync.apply_sync(["muse-ember-1.1-free"], path,
+                        info={"muse-ember-1.1-free": {"name": "Muse Ember 1.1 Free"}})
+        labels = [o["label"] for o in json.load(
+            open(path, encoding="utf-8"))["modelPicker"]["options"]]
+        self.assertEqual(labels, ["Muse Ember 1.1", "Muse Ember 1.1 (OpenCode)"])
+
+    def test_short_ctx(self):
+        self.assertEqual(sync.short_ctx(1048576), "1M")
+        self.assertEqual(sync.short_ctx(262144), "256K")
+        self.assertEqual(sync.short_ctx(200000), "200K")
+        self.assertEqual(sync.short_ctx(1000000), "1M")
+
+    def test_main_labels_from_listing(self):
+        path = settings_file({})
+        url = models_url({"data": [{"id": "iceman-free", "name": "Iceman Free",
+                                    "limit": {"context": 262144}}]})
+        rc = sync.main(["--models-url", url, "--settings", path,
+                        "--key", "test", "--skip-muse"])
+        self.assertEqual(rc, 0)
+        opt = json.load(open(path, encoding="utf-8"))["modelPicker"]["options"][0]
+        self.assertEqual(opt["label"], "Iceman")
+        self.assertEqual(opt["description"],
+                         "OpenCode free · 256K context (262,144)")
+
+
 class FetchTests(unittest.TestCase):
     def test_data_url(self):
         url = models_url({"data": [{"id": "beam-free"}, {"id": "beam-pro"}]})
@@ -148,14 +264,14 @@ class MainTests(unittest.TestCase):
         path = settings_file({})
         before = open(path, encoding="utf-8").read()
         rc = sync.main(["--models-url", url, "--settings", path,
-                        "--key", "test", "--dry-run"])
+                        "--key", "test", "--dry-run", "--skip-muse"])
         self.assertEqual(rc, 0)
         self.assertEqual(open(path, encoding="utf-8").read(), before)
 
     def test_unreachable_host_exits_1(self):
         path = settings_file({})
         rc = sync.main(["--models-url", "http://127.0.0.1:9/models",
-                        "--settings", path, "--key", "test"])
+                        "--settings", path, "--key", "test", "--skip-muse"])
         self.assertEqual(rc, 1)
 
     def test_no_key_still_lists(self):
@@ -166,7 +282,7 @@ class MainTests(unittest.TestCase):
             url = models_url({"data": [{"id": "beam-free"}]})
             path = settings_file({})
             rc = sync.main(["--models-url", url, "--settings", path,
-                            "--dry-run"])
+                            "--dry-run", "--skip-muse"])
         finally:
             os.environ.clear()
             os.environ.update(saved)

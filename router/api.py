@@ -258,14 +258,31 @@ def handle(handler, store=None, settings_path=None, ui_path=None,
         cfg = connections.effective(connections_path)
         url = body.get("models_url") or ("https://" + cfg["oc_host"]
                                          + cfg["oc_models_path"])
+        prune = bool(body.get("prune"))
         try:
-            ids = sync.filter_free(sync.fetch_models(url, auth))
+            info = {m["id"]: m for m in sync.fetch_model_list(url, auth)}
+            ids = sync.filter_free(list(info))
             diff = sync.apply_sync(ids, settings_path or SETTINGS_PATH,
-                                   prune=bool(body.get("prune")))
+                                   prune=prune, info=info)
         except sync.SyncError as e:
             _err(handler, 502, str(e))
             return True
-        _json(handler, 200, {"diff": diff})
+        out = {"diff": diff}
+        # {"muse": true} also pulls the newest Muse models from Meta.
+        if body.get("muse"):
+            meta_key = keys.get_key("meta", store=store)
+            if not meta_key:
+                out["muse"] = {"skipped": "no Meta key"}
+            else:
+                try:
+                    meta_ids = sync.fetch_models(
+                        body.get("meta_url") or sync.META_MODELS_URL,
+                        "Bearer " + meta_key)
+                    out["muse"] = {"diff": sync.apply_muse(
+                        meta_ids, settings_path or SETTINGS_PATH, prune=prune)}
+                except sync.SyncError as e:
+                    out["muse"] = {"error": str(e)}
+        _json(handler, 200, out)
         return True
 
     if bare == "/api/restart" and handler.command == "POST":
