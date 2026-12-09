@@ -25,7 +25,7 @@ mlaude — claude-router control (Mac/Linux)
   mlaude start  [port]   start now (LaunchAgent on Mac, nohup fallback)
   mlaude stop            stop now (keeps autostart file; use `auto off` to disable login start)
   mlaude restart [port]  stop, then start (picks up key changes)
-  mlaude sync [--prune]  fetch OpenCode free models into the picker
+  mlaude sync [--prune]  fetch OpenCode free + newest Muse models into the picker
   mlaude keys [list|set SVC]  show (masked) or store API keys (SVC: meta|opencode|anthropic)
   mlaude open [port]     open the dashboard in a browser
   mlaude uninstall [--keys]  stop, remove autostart + files (+ keys with --keys)

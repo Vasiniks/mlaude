@@ -32,7 +32,7 @@ mlaude -- claude-router control (Windows)
   mlaude start  [port]   start now (Scheduled Task, fallback: python window)
   mlaude stop            stop now (keeps task; use `mlaude auto off` to disable login start)
   mlaude restart [port]  stop, then start (picks up key changes)
-  mlaude sync [--prune]  fetch OpenCode free models into the picker
+  mlaude sync [--prune]  fetch OpenCode free + newest Muse models into the picker
   mlaude keys [list|set SVC]  show (masked) or store API keys (SVC: meta|opencode|anthropic)
   mlaude open [port]     open the dashboard in a browser
   mlaude uninstall [--keys]  stop, remove tasks + files (+ keys with --keys)
