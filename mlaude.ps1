@@ -2,7 +2,7 @@
 # Installed by install.ps1 to $env:USERPROFILE\.local\share\claude-router\mlaude.ps1
 # with a wrapper in $PROFILE:
 #   function mlaude { & "$env:USERPROFILE\.local\share\claude-router\mlaude.ps1" @args }
-# Usage: mlaude {status|start|stop|auto|help} [port|on|off]
+# Usage: mlaude {status|start|stop|restart|sync|keys|open|update|uninstall|auto|help}
 param(
   [Parameter(Position = 0)][string]$Cmd = 'help',
   [Parameter(Position = 1)][string]$Arg = '',
@@ -35,12 +35,14 @@ mlaude -- claude-router control (Windows)
   mlaude sync [--prune]  fetch OpenCode free + newest Muse models into the picker
   mlaude keys [list|set SVC]  show (masked) or store API keys (SVC: meta|opencode|anthropic)
   mlaude open [port]     open the dashboard in a browser
+  mlaude update          pull the latest mlaude from GitHub, restart, re-sync models
   mlaude uninstall [--keys]  stop, remove tasks + files (+ keys with --keys)
   mlaude auto [on|off|status]  no arg = on: ensure start-at-login regardless (idempotent)
   mlaude auto sync [on|off|status]  daily model sync job
   mlaude help            this text
 
 Env: $env:ROUTER_PORT=8788; mlaude status
+     $env:GH_REPO='owner/repo'; $env:BRANCH='name'; mlaude update
 Log: %USERPROFILE%\.local\share\claude-router\router.log
 '@
 }
@@ -179,6 +181,57 @@ function Invoke-Restart([string]$P) {
   Invoke-Start $P
 }
 
+# Download everything into a staging dir first and only swap it in once it
+# all arrived and compiles, so a failed update never leaves a half-installed
+# router. Keys, settings and the scheduled tasks are untouched; the previous
+# copy is kept in router.bak\ and app.bak\.
+function Invoke-Update([string]$P) {
+  $repo = if ($env:GH_REPO) { $env:GH_REPO } else { 'Vasiniks/mlaude' }
+  $branch = if ($env:BRANCH) { $env:BRANCH } else { 'main' }
+  if (-not (Test-Path (Join-Path $RouterDir 'router'))) { Write-Host "mlaude is not installed in $RouterDir (run the installer first)"; exit 1 }
+  $base = "https://raw.githubusercontent.com/$repo/$branch"
+  $routerFiles = @('router.py', 'muse_responses.py', 'oc_chat.py', 'oc_local.py', 'keys.py', 'sync.py', 'api.py', 'connections.py', 'ui.html')
+  $appFiles = @('main.py', 'tray.py')
+  $stage = Join-Path ([IO.Path]::GetTempPath()) ("mlaude-update-" + [guid]::NewGuid().ToString('N'))
+  New-Item -ItemType Directory -Force -Path (Join-Path $stage 'router'), (Join-Path $stage 'app') | Out-Null
+  Write-Host "updating mlaude from $repo@$branch..."
+  try {
+    foreach ($f in $routerFiles) { Invoke-WebRequest "$base/router/$f" -OutFile (Join-Path $stage "router\$f") -UseBasicParsing }
+    foreach ($f in $appFiles) { Invoke-WebRequest "$base/app/$f" -OutFile (Join-Path $stage "app\$f") -UseBasicParsing }
+    Invoke-WebRequest "$base/mlaude.ps1" -OutFile (Join-Path $stage 'mlaude.ps1') -UseBasicParsing
+  } catch {
+    Write-Host "  download failed: $_ (nothing changed)"; Remove-Item -Recurse -Force $stage; exit 1
+  }
+  $pyCmd = Find-PythonExe
+  $pyBin = ($pyCmd -split ' ')[0]; $pyArgs = ($pyCmd -split ' ')[1..9]
+  $pyFiles = @(Get-ChildItem (Join-Path $stage 'router\*.py'), (Join-Path $stage 'app\*.py') | ForEach-Object { $_.FullName })
+  & $pyBin @pyArgs -m py_compile @pyFiles
+  $compiled = ($LASTEXITCODE -eq 0)
+  $tokens = $null; $errs = $null
+  [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $stage 'mlaude.ps1'), [ref]$tokens, [ref]$errs)
+  if (-not $compiled -or $errs.Count) {
+    Write-Host '  downloaded code does not compile (nothing changed)'; Remove-Item -Recurse -Force $stage; exit 1
+  }
+  Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $stage 'router\__pycache__'), (Join-Path $stage 'app\__pycache__')
+  foreach ($d in @('router', 'app')) {
+    $live = Join-Path $RouterDir $d; $bak = Join-Path $RouterDir "$d.bak"
+    if (Test-Path $bak) { Remove-Item -Recurse -Force $bak }
+    if (Test-Path $live) { Copy-Item -Recurse $live $bak } else { New-Item -ItemType Directory -Force -Path $live | Out-Null }
+    Copy-Item (Join-Path $stage "$d\*") $live -Force
+    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $live '__pycache__')
+  }
+  # PowerShell has already parsed this script, so replacing it mid-run is safe.
+  Copy-Item (Join-Path $stage 'mlaude.ps1') (Join-Path $RouterDir 'mlaude.ps1') -Force
+  Remove-Item -Recurse -Force $stage
+  $sha = try { (Invoke-RestMethod "https://api.github.com/repos/$repo/commits/$branch" -TimeoutSec 10).sha.Substring(0, 7) } catch { 'latest' }
+  Write-Host "  installed $sha (previous copy in router.bak\, app.bak\)"
+  Invoke-Restart $P
+  Write-Host 'syncing models...'
+  & $pyBin @pyArgs (Join-Path $RouterDir 'router\sync.py')
+  if ($LASTEXITCODE -ne 0) { Write-Host '  sync had errors (router updated anyway; retry with: mlaude sync)' }
+  Write-Host 'done. Restart Claude Code to pick up any new models.'
+}
+
 function Invoke-Open([string]$P) {
   $url = "http://127.0.0.1:$P/ui"
   Write-Host "opening $url"
@@ -245,6 +298,7 @@ switch ($Cmd.ToLower()) {
   'stop' { Invoke-Stop }
   'restart' { Invoke-Restart $Port }
   'open' { Invoke-Open $Port }
+  'update' { Invoke-Update $Port }
   'sync' { Invoke-RouterPy 'router\sync.py' @args }
   'keys' {
     # $Arg holds the first word, $args the rest: `keys set opencode`.

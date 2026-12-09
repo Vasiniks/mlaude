@@ -34,7 +34,7 @@ $here = if ($MyInvocation.MyCommand.Path) { Split-Path -Parent $MyInvocation.MyC
 if (($here) -and (Test-Path (Join-Path $here 'router\router.py'))) {
   New-Item -ItemType Directory -Force -Path (Join-Path $RouterDir 'router') | Out-Null
   New-Item -ItemType Directory -Force -Path (Join-Path $RouterDir 'app') | Out-Null
-  $routerFiles = @('router.py', 'muse_responses.py', 'oc_chat.py', 'keys.py', 'sync.py', 'api.py', 'connections.py', 'ui.html', 'test_router.py', 'test_keys.py', 'test_sync.py', 'test_api.py', 'test_oc_chat.py', 'test_translator.py', 'test_connections.py')
+  $routerFiles = @('router.py', 'muse_responses.py', 'oc_chat.py', 'oc_local.py', 'keys.py', 'sync.py', 'api.py', 'connections.py', 'ui.html', 'test_router.py', 'test_keys.py', 'test_sync.py', 'test_api.py', 'test_oc_chat.py', 'test_oc_local.py', 'test_translator.py', 'test_connections.py')
   $appFiles = @('main.py', 'tray.py', 'test_app.py')
   foreach ($f in $routerFiles) { Copy-Item (Join-Path $here "router\$f") (Join-Path $RouterDir "router\$f") -Force }
   foreach ($f in $appFiles) { Copy-Item (Join-Path $here "app\$f") (Join-Path $RouterDir "app\$f") -Force }
