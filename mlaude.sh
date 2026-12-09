@@ -141,10 +141,14 @@ cmd_update() {
   [ -n "$py" ] || { echo "python3 not found" >&2; return 1; }
   command -v curl >/dev/null 2>&1 || { echo "curl not found" >&2; return 1; }
   [ -d "$ROUTER_DIR/router" ] || { echo "mlaude is not installed in $ROUTER_DIR (run the installer first)" >&2; return 1; }
-  base="https://raw.githubusercontent.com/$repo/$branch"
+  # Pin the branch to one commit and fetch every file from it: raw branch URLs
+  # are CDN-cached for minutes after a push and could mix two versions.
+  sha="$(curl -fsSL -m 15 "https://api.github.com/repos/$repo/commits/$branch" 2>/dev/null          | "$py" -c 'import json,sys; print(json.load(sys.stdin)["sha"])' 2>/dev/null || true)"
+  base="https://raw.githubusercontent.com/$repo/${sha:-$branch}"
   stage="$(mktemp -d)" || return 1
   mkdir -p "$stage/router" "$stage/app"
-  echo "updating mlaude from $repo@$branch..."
+  local pin="${sha:0:7}"; [ -n "$pin" ] || pin="unpinned: GitHub API unreachable"
+  echo "updating mlaude from $repo@$branch ($pin)..."
   for f in $UPDATE_ROUTER_FILES; do
     curl -fsSL "$base/router/$f" -o "$stage/router/$f" || { echo "  download failed: router/$f (nothing changed)" >&2; rm -rf "$stage"; return 1; }
   done
@@ -168,8 +172,8 @@ cmd_update() {
   chmod +x "$stage/mlaude.sh"
   mv -f "$stage/mlaude.sh" "$ROUTER_DIR/mlaude.sh"
   rm -rf "$stage"
-  sha="$(curl -fsSL -m 10 "https://api.github.com/repos/$repo/commits/$branch" 2>/dev/null          | "$py" -c 'import json,sys; print(json.load(sys.stdin)["sha"][:7])' 2>/dev/null || true)"
-  echo "  installed ${sha:-latest} (previous copy in router.bak/, app.bak/)"
+  local shown="${sha:0:7}"; [ -n "$shown" ] || shown="$branch"
+  echo "  installed $shown (previous copy in router.bak/, app.bak/)"
   cmd_restart "$PORT" || return 1
   echo "syncing models..."
   "$py" "$ROUTER_DIR/router/sync.py" || echo "  sync had errors (router updated anyway; retry with: mlaude sync)"

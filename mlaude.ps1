@@ -189,12 +189,17 @@ function Invoke-Update([string]$P) {
   $repo = if ($env:GH_REPO) { $env:GH_REPO } else { 'Vasiniks/mlaude' }
   $branch = if ($env:BRANCH) { $env:BRANCH } else { 'main' }
   if (-not (Test-Path (Join-Path $RouterDir 'router'))) { Write-Host "mlaude is not installed in $RouterDir (run the installer first)"; exit 1 }
-  $base = "https://raw.githubusercontent.com/$repo/$branch"
+  # Pin the branch to one commit and fetch every file from it: raw branch URLs
+  # are CDN-cached for minutes after a push and could mix two versions.
+  $sha = try { (Invoke-RestMethod "https://api.github.com/repos/$repo/commits/$branch" -TimeoutSec 15).sha } catch { '' }
+  $ref = if ($sha) { $sha } else { $branch }
+  $base = "https://raw.githubusercontent.com/$repo/$ref"
   $routerFiles = @('router.py', 'muse_responses.py', 'oc_chat.py', 'oc_local.py', 'keys.py', 'sync.py', 'api.py', 'connections.py', 'ui.html')
   $appFiles = @('main.py', 'tray.py')
   $stage = Join-Path ([IO.Path]::GetTempPath()) ("mlaude-update-" + [guid]::NewGuid().ToString('N'))
   New-Item -ItemType Directory -Force -Path (Join-Path $stage 'router'), (Join-Path $stage 'app') | Out-Null
-  Write-Host "updating mlaude from $repo@$branch..."
+  $pin = if ($sha) { $sha.Substring(0, 7) } else { 'unpinned: GitHub API unreachable' }
+  Write-Host "updating mlaude from $repo@$branch ($pin)..."
   try {
     foreach ($f in $routerFiles) { Invoke-WebRequest "$base/router/$f" -OutFile (Join-Path $stage "router\$f") -UseBasicParsing }
     foreach ($f in $appFiles) { Invoke-WebRequest "$base/app/$f" -OutFile (Join-Path $stage "app\$f") -UseBasicParsing }
@@ -223,8 +228,8 @@ function Invoke-Update([string]$P) {
   # PowerShell has already parsed this script, so replacing it mid-run is safe.
   Copy-Item (Join-Path $stage 'mlaude.ps1') (Join-Path $RouterDir 'mlaude.ps1') -Force
   Remove-Item -Recurse -Force $stage
-  $sha = try { (Invoke-RestMethod "https://api.github.com/repos/$repo/commits/$branch" -TimeoutSec 10).sha.Substring(0, 7) } catch { 'latest' }
-  Write-Host "  installed $sha (previous copy in router.bak\, app.bak\)"
+  $shown = if ($sha) { $sha.Substring(0, 7) } else { $branch }
+  Write-Host "  installed $shown (previous copy in router.bak\, app.bak\)"
   Invoke-Restart $P
   Write-Host 'syncing models...'
   & $pyBin @pyArgs (Join-Path $RouterDir 'router\sync.py')
