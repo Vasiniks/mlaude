@@ -10,22 +10,22 @@
       {
         "model": "muse-wonder-1.0",
         "label": "Muse Wonder 1.0",
-        "description": "Meta · 1M context (1,048,576)"
+        "description": "Meta \u00b7 1M context (1,048,576)"
       },
       {
         "model": "muse-spark-1.3-contributor",
         "label": "Muse Spark 1.3 (contributor)",
-        "description": "Meta · 1M context (1,048,576)"
+        "description": "Meta \u00b7 1M context (1,048,576)"
       },
       {
         "model": "muse-spark-1.3",
         "label": "Muse Spark 1.3",
-        "description": "Meta · 1M context (1,048,576)"
+        "description": "Meta \u00b7 1M context (1,048,576)"
       },
       {
         "model": "muse-ember-1.1",
         "label": "Muse Ember 1.1",
-        "description": "Meta · 1M context (1,048,576)"
+        "description": "Meta \u00b7 1M context (1,048,576)"
       }
     ]
   },

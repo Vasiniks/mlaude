@@ -150,9 +150,9 @@ else
 fi
 python3 - "$SNIPPET" <<'EOF'
 import json, os, sys
-snippet = json.load(open(sys.argv[1]))
+snippet = json.load(open(sys.argv[1], encoding="utf-8"))
 p = os.path.expanduser('~/.claude/settings.json')
-cur = json.load(open(p)) if os.path.exists(p) else {}
+cur = json.load(open(p, encoding='utf-8')) if os.path.exists(p) else {}
 cur.setdefault('env', {}).update(snippet.get('env', {}))
 for k in ('model', 'modelPicker', 'skillOverrides'):
     if k in snippet:
@@ -160,9 +160,9 @@ for k in ('model', 'modelPicker', 'skillOverrides'):
 os.makedirs(os.path.dirname(p), exist_ok=True)
 bak = p + '.bak-mlaude'
 if os.path.exists(p):
-    open(bak, 'w').write(open(p).read())
+    open(bak, 'w', encoding='utf-8').write(open(p, encoding='utf-8').read())
     print('    backed up settings to', bak)
-json.dump(cur, open(p, 'w'), indent=2)
+json.dump(cur, open(p, 'w', encoding='utf-8'), indent=2)
 print('    patched ~/.claude/settings.json')
 EOF
 
