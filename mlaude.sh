@@ -3,7 +3,7 @@
 # Installed by install.sh to ~/.local/share/claude-router/mlaude.sh
 # with an alias appended to ~/.zshrc / ~/.bashrc:
 #   alias mlaude='bash "$HOME/.local/share/claude-router/mlaude.sh"'
-# Usage: mlaude {status|start|stop|auto|help} [port|on|off]
+# Usage: mlaude {status|start|stop|restart|sync|keys|open|update|uninstall|auto|help}
 set -uo pipefail
 
 PORT="${ROUTER_PORT:-8787}"
@@ -28,12 +28,14 @@ mlaude — claude-router control (Mac/Linux)
   mlaude sync [--prune]  fetch OpenCode free + newest Muse models into the picker
   mlaude keys [list|set SVC]  show (masked) or store API keys (SVC: meta|opencode|anthropic)
   mlaude open [port]     open the dashboard in a browser
+  mlaude update          pull the latest mlaude from GitHub, restart, re-sync models
   mlaude uninstall [--keys]  stop, remove autostart + files (+ keys with --keys)
   mlaude auto [on|off|status]  no arg = on: ensure start-at-login regardless (idempotent)
   mlaude auto sync [on|off|status]  daily model sync job
   mlaude help            this text
 
 Env: ROUTER_PORT=8788 mlaude status   ROUTER_DIR=... mlaude start
+     GH_REPO=owner/repo BRANCH=name mlaude update
 Logs: ~/Library/Logs/claude-router.log (Mac) | ~/.local/share/claude-router/router.log (fallback)
 EOF
 }
@@ -123,6 +125,55 @@ cmd_stop() {
 
 cmd_restart() {
   cmd_stop && cmd_start "${1:-$PORT}"
+}
+
+# Runtime files only; tests stay in the repo.
+UPDATE_ROUTER_FILES="router.py muse_responses.py oc_chat.py oc_local.py keys.py sync.py api.py connections.py ui.html"
+UPDATE_APP_FILES="main.py tray.py"
+
+# Download everything into a staging dir first and only swap it in once it
+# all arrived and compiles, so a failed update never leaves a half-installed
+# router. Keys, settings and autostart are untouched; the previous copy is
+# kept in router.bak/ and app.bak/.
+cmd_update() {
+  local repo="${GH_REPO:-Vasiniks/mlaude}" branch="${BRANCH:-main}" py stage base f sha
+  py="$(command -v python3)"
+  [ -n "$py" ] || { echo "python3 not found" >&2; return 1; }
+  command -v curl >/dev/null 2>&1 || { echo "curl not found" >&2; return 1; }
+  [ -d "$ROUTER_DIR/router" ] || { echo "mlaude is not installed in $ROUTER_DIR (run the installer first)" >&2; return 1; }
+  base="https://raw.githubusercontent.com/$repo/$branch"
+  stage="$(mktemp -d)" || return 1
+  mkdir -p "$stage/router" "$stage/app"
+  echo "updating mlaude from $repo@$branch..."
+  for f in $UPDATE_ROUTER_FILES; do
+    curl -fsSL "$base/router/$f" -o "$stage/router/$f" || { echo "  download failed: router/$f (nothing changed)" >&2; rm -rf "$stage"; return 1; }
+  done
+  for f in $UPDATE_APP_FILES; do
+    curl -fsSL "$base/app/$f" -o "$stage/app/$f" || { echo "  download failed: app/$f (nothing changed)" >&2; rm -rf "$stage"; return 1; }
+  done
+  curl -fsSL "$base/mlaude.sh" -o "$stage/mlaude.sh" || { echo "  download failed: mlaude.sh (nothing changed)" >&2; rm -rf "$stage"; return 1; }
+  if ! "$py" -m py_compile "$stage"/router/*.py "$stage"/app/*.py || ! bash -n "$stage/mlaude.sh"; then
+    echo "  downloaded code does not compile (nothing changed)" >&2; rm -rf "$stage"; return 1
+  fi
+  rm -rf "$stage/router/__pycache__" "$stage/app/__pycache__"
+  rm -rf "$ROUTER_DIR/router.bak" "$ROUTER_DIR/app.bak"
+  cp -R "$ROUTER_DIR/router" "$ROUTER_DIR/router.bak"
+  [ -d "$ROUTER_DIR/app" ] && cp -R "$ROUTER_DIR/app" "$ROUTER_DIR/app.bak"
+  mkdir -p "$ROUTER_DIR/app"
+  cp "$stage"/router/* "$ROUTER_DIR/router/"
+  cp "$stage"/app/* "$ROUTER_DIR/app/"
+  rm -rf "$ROUTER_DIR/router/__pycache__" "$ROUTER_DIR/app/__pycache__"
+  # mv, not cp: bash is still reading this very script, and a rename leaves
+  # the running copy intact while the next `mlaude` gets the new one.
+  chmod +x "$stage/mlaude.sh"
+  mv -f "$stage/mlaude.sh" "$ROUTER_DIR/mlaude.sh"
+  rm -rf "$stage"
+  sha="$(curl -fsSL -m 10 "https://api.github.com/repos/$repo/commits/$branch" 2>/dev/null          | "$py" -c 'import json,sys; print(json.load(sys.stdin)["sha"][:7])' 2>/dev/null || true)"
+  echo "  installed ${sha:-latest} (previous copy in router.bak/, app.bak/)"
+  cmd_restart "$PORT" || return 1
+  echo "syncing models..."
+  "$py" "$ROUTER_DIR/router/sync.py" || echo "  sync had errors (router updated anyway; retry with: mlaude sync)"
+  echo "done. Restart Claude Code to pick up any new models."
 }
 
 _router_py() {
@@ -331,6 +382,7 @@ case "$cmd" in
   sync)   shift; cmd_sync "$@" ;;
   keys)   shift; cmd_keys "$@" ;;
   open)   cmd_open "${arg:-$PORT}" ;;
+  update) cmd_update ;;
   uninstall) cmd_uninstall "$arg" ;;
   auto)   shift; cmd_auto "$@" ;;
   help|-h|--help) usage ;;

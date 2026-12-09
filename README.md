@@ -73,6 +73,7 @@ mlaude restart         # stop + start (picks up key changes)
 mlaude sync            # fetch OpenCode free + newest Muse models into the picker
 mlaude keys            # masked key status; `keys set <svc>` stores one
 mlaude open            # open the dashboard in your browser
+mlaude update          # pull the latest mlaude from GitHub, restart, re-sync models
 mlaude auto            # ensure start-at-login (idempotent)
 mlaude auto off        # disable login autostart
 mlaude auto sync off   # disable daily model sync job
@@ -82,6 +83,16 @@ mlaude help
 
 > `ROUTER_PORT=8788 mlaude status` checks a different port.  
 > Never re-run `curl|bash` / `irm|iex` to revive it — `mlaude start` / `mlaude auto` heals it from the installed copy.
+
+### Updating
+
+```bash
+mlaude update
+```
+
+Downloads the latest router, dashboard, tray app and `mlaude` script from GitHub into a staging folder, checks that everything compiles, and only then swaps it in. If anything fails to download or compile, nothing changes. The previous copy is kept in `router.bak/` and `app.bak/` next to the install. It then restarts the router and runs `mlaude sync`, so new Muse and OpenCode models show up too. Keys, `~/.claude/settings.json` and autostart are left alone. `GH_REPO=owner/repo BRANCH=name mlaude update` pulls from a fork or branch (PowerShell: `$env:GH_REPO='owner/repo'; $env:BRANCH='name'; mlaude update`).
+
+> Installs from before `update` existed don't have the command yet: run the installer once more (it keeps your stored keys) and use `mlaude update` from then on.
 
 ---
 
@@ -122,12 +133,14 @@ Backs up settings first, never duplicates (re-running updates the entry), preser
 ### OpenCode models (`oc-*`)
 
 ```bash
-mlaude keys set opencode   # store the key (prompts, never echoed)
-mlaude sync                # register free models as oc-<id>
+mlaude sync                # register free models as oc-<id> (no key needed)
 mlaude sync --prune        # …and drop stale oc- entries
+mlaude keys set opencode   # only for paid models (prompts, never echoed)
 ```
 
 Free `*-free` models go through your **local OpenCode app** (`opencode serve --service`), so OpenCode's gateway sees a genuine client — no billing, no key needed for free tier. Direct HTTPS to `opencode.ai` is only a fallback for billed keys.
+
+Picker entries use OpenCode's display names and context, e.g. **DeepSeek V4.1 Flash** — *OpenCode free · 200K context (200,000)*. A name that clashes with another source's model gets `(OpenCode)` appended.
 
 Each `oc-` turn creates a short-lived OpenCode session, prompts it, and deletes it — replies come back as plain text, so **tool use is not supported** on the `oc-` path and turns take ~15–30s.
 
