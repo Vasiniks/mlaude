@@ -11,7 +11,7 @@
    comes from opacity steps of those two, weight and size. One coding font everywhere.
    The ASCII trefoil behind the page is the navigation: each arm opens a pane (click or tap it,
    or use the arrow keys), and the camera moves toward that arm while the pane slides in from its
-   side. Home is the knot alone, with the word "mlaude" riding its path. A small text nav in the
+   side. Home is the knot alone, with the "mlaude" wordmark top left. A small text nav in the
    top bar gives the same links to keyboards and screen readers. Mapping: the TABS array in the
    script. Deep links: #home #models #keys (#connections is an alias) #log. */
 :root {
@@ -29,6 +29,7 @@
   --glow: rgba(36, 86, 230, 0.12);
   --ascii: 0.5;                    /* knot opacity on home; panes show it at --ascii-far */
   --ascii-far: 0.26;
+  --brand-font: "mlaude brand", var(--mono);
   --mono: ui-monospace, "Cascadia Code", "Cascadia Mono", "SF Mono", "JetBrains Mono", Menlo, Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace;
   color-scheme: light;
 }
@@ -64,15 +65,16 @@ a { color: var(--blue-ink); text-underline-offset: 0.2em; text-decoration-thickn
 :focus-visible { outline: 3px solid var(--blue-ink); outline-offset: 3px; border-radius: 4px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-/* ---------- the knot: a dim layer for the whole thing, a bright one for the hovered arm, the word on top ---------- */
+/* "mlaude" wordmark face: Geist Mono Bold, subset to the letters m l a u d e and renamed.
+   Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font), SIL Open Font License 1.1
+   (https://openfontlicense.org). Embedded so the wordmark looks the same everywhere, with no network request. */
+@font-face { font-family: "mlaude brand"; font-weight: 700; font-style: normal; font-display: block;
+  src: url(data:font/woff2;base64,d09GMgABAAAAAARIABAAAAAAB9QAAAPsAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGhYbIBwqBmA/U1RBVEQATBEICoUEhBYBNgIkAxILEAAEIAWEIAcgDAcbQAYAHoVxwx15/SaTxVWwRUeEjeXsPYGC1rES6OrKiiRJstU1joVh4Wt0UyPPh74z38wmh92DmbNdg0HrP+OrOVzbgyey2CqikUijep75yw1pjRAC/3M5vTHF79sJHB7ibZ21gfawNvYSS7PjBq0J0osWF/YCtuB/1elkdi/S8urHcCcBQwAFQcggCOgzYIRsRcano4sHVCkATMKKDcqM17sqaW9En0QtbpZsegZ8KA80G5nteH6OcUgoshLIc+K4ysFOWDx+KJEan/8/heYamQUIUObpNcBiv+8oh4IJClbRu6rqdgI4vy6pJ5YgeFQQIAv0DKCBoLECEEABDTDBIGCCxxv0yaGoEpyXagWcYdzaU7pBuk66Qrqw99sGqVIoAzqAMRiCXyA9ADQBxSOkusmzVtBW0pFViLM1M2QVZUoVxz0yZonFZESSlTVyiZ11xiBTIuFmi4D7pRyHJVvYWbcOGXFrLggzZ98+TEj6kR0YPpmmwI0XDXUYjsdm6mLV9yVkRHyPnSXcRaKSbBEwfHzIIVX6GUJhLrfp0ah5kMWM7GJZMieBnhJFcC0uQyvDzWDDEGgfG9nHztqx5qjenyUmDEeHL073MVF/WU2h0HXpsQXHClwdUh3wmnNNMXcKcw7PjItT3mDmNuFkc7x4tqxSYndhQXt9e81ZjVdKWpXJh5Rt+q5qKoedijFRr7DyPWJh0qnr9dJAzxDfuOCiEPf+nJyzFF8Q7BRhLC495jZ9bZQ/983i5xFmMl0W4QZRbu62SZiFl1dKYoJXKtaDuNbwoIGMtO2/N0fGxzZHBA1mmtXHfXG1EqydktNL6867nfQsbLGD0zh+m/8z/m/UXj8nKzMz83eCef2/eoznm5jeTVyId4i9wCFUNlyZDQ0Jd/HzSs9rH8pxN9dQCjlmkt2ZI9DUVErZZpKNPxeXVV5cNB0QOGFtO9ffa0pngK78ycbnpiODgLx3/Ej58rZI2f+3HMO8A/jL3pWFjP/AVddgUC+KP2MCQgYFBP4DqxwRLIMh7+BiJb8IDNms5cKFgVg10OFWp4VbNrQMDNKUB7wBayB0bANKzjlguLjWz+OAT88fkGEWFU6JZwQ8AgxTPUCM69rE8h7Z/llWYDOMMFHuq6RJCkAEXAi4M5FO4ZAonFYBSLJSZHAUQEIkQIlKFcRGNQBylSNnzqpoav+E2CgTeVuduBLFOc5QmbVWKQrAJnvSXAMHS1hHsVIlTHkzJ5HDGOHaXFt0ra0Hq2JR8NCPVrTaLyKunHhx4Vqt+RNWNslxofOEo9Grit7cjSYl6Yl7y6kzgNnEReR1vtkAqGsg+Ibyf4h04gBvLgAAAA==) format("woff2"); }
+/* ---------- the knot: a dim layer for the whole thing, a bright one for the hovered arm ---------- */
 #sky { position: fixed; inset: 0; z-index: 0; contain: strict; pointer-events: none; -webkit-user-select: none; user-select: none; }
 #sky pre { position: absolute; inset: 0; overflow: hidden; font: 15px/1 var(--mono); letter-spacing: 0; white-space: pre; }
 #ascii { color: var(--blue); opacity: var(--ascii-far); transition: opacity 0.6s; }
 #ascii-hi { color: var(--blue-ink); font-weight: 700; }
-/* the word is real text riding on the rope, above the ASCII; its size is set per frame to 80% of the rope's width */
-#word { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-#word path { fill: none; stroke: none; }
-#word text { font-family: var(--mono); font-weight: 700; letter-spacing: 0.02em; fill: var(--blue-ink); stroke: var(--ground); stroke-width: 0.22em; stroke-linejoin: round; paint-order: stroke; }
 body.home #ascii { opacity: var(--ascii); }
 #ascii span { position: absolute; visibility: hidden; }
 
@@ -92,6 +94,10 @@ body[data-s="down"] .st { background: var(--ink); color: var(--ground); box-shad
 #bar { position: sticky; top: 0; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 28px; min-height: 56px; padding: 8px max(24px, env(safe-area-inset-right, 0px)) 8px max(24px, env(safe-area-inset-left, 0px)); font-size: 16px; pointer-events: none; background: var(--panel); -webkit-backdrop-filter: blur(7px); backdrop-filter: blur(7px); }
 #bar > * { pointer-events: auto; }
 body.home #bar { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.masthead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 22px; }
+/* the wordmark: one colour, a coding face of its own */
+.brand { font: 700 32px/1 var(--brand-font); letter-spacing: -0.03em; color: var(--blue-ink); text-decoration: none; padding: 6px 0; text-shadow: none; }
+.brand:hover { color: var(--blue-ink); opacity: 0.85; }
 .status { color: var(--ink-2); }
 .status a { color: inherit; text-decoration: none; display: inline-block; padding: 8px 0; }
 .status a:hover { color: var(--ink); }
@@ -243,10 +249,11 @@ body.home .status .more { display: none; }
 </style>
 </head>
 <body class="home" data-s="wait">
-<div id="sky" aria-hidden="true"><pre id="ascii"></pre><pre id="ascii-hi"></pre><svg id="word"><path id="word-path" d=""></path><text text-anchor="middle" dominant-baseline="central"><textPath href="#word-path" startOffset="50%">mlaude</textPath></text></svg></div>
+<div id="sky" aria-hidden="true"><pre id="ascii"></pre><pre id="ascii-hi"></pre></div>
 
 <header id="bar">
-  <p class="status" role="status"><a href="#log" title="Router status, restart and log"><span class="addr" id="addr">127.0.0.1:8787</span> <mark class="st" id="state-word">checking</mark><span id="pending-note" hidden> <mark class="alert">restart needed</mark></span></a><span id="sample-note" hidden> · sample data<span class="more">, open /ui on the router for live values</span></span></p>
+  <div class="masthead"><a class="brand" href="#home" aria-label="mlaude home">mlaude</a>
+  <p class="status" role="status"><a href="#log" title="Router status, restart and log"><span class="addr" id="addr">127.0.0.1:8787</span> <mark class="st" id="state-word">checking</mark><span id="pending-note" hidden> <mark class="alert">restart needed</mark></span></a><span id="sample-note" hidden> · sample data<span class="more">, open /ui on the router for live values</span></span></p></div>
   <nav id="nav" aria-label="Sections"></nav>
 </header>
 
@@ -655,7 +662,7 @@ $("#nav").innerHTML = TABS.map(t => {
    about three axes (it sways rather than tumbles, so each arm stays in its own third of the
    screen), and each sample stamps an elliptical brush into a character grid through a z-buffer;
    nearer, more central cells take denser glyphs. Two <pre> layers share the grid: a dim one with
-   the whole knot, and a bright one for the arm under the pointer; the word "mlaude" is SVG text riding on top.
+   the whole knot, and a bright one for the arm under the pointer.
    A camera (centre + scale) places the knot: centred on home, pushed toward the chosen arm and
    enlarged on a pane, eased over MOVE ms.
    Work per frame is bounded: the grid is capped at 200 x 90 cells (a bigger viewport gets bigger
@@ -668,11 +675,11 @@ const motionPref = () => FORCE_MOTION ? { matches: false, addEventListener() {} 
 const SKY = (function () {
   const base = $("#ascii"), top = $("#ascii-hi"), tBase = document.createTextNode(""), tHi = document.createTextNode(""), probe = document.createElement("span");
   probe.textContent = "0".repeat(50); base.append(tBase, probe); top.append(tHi);
-  const wordPath = $("#word-path"), wordText = $("#word text"), WORD_FILL = 0.8;   /* word height = 80% of the rope's width */
+  const ROPE = 3.2;   /* knot units per rope radius divisor: smaller = thicker rope */
   const RAMP = Array.from(" .,:;-=+*#%@", ch => ch.charCodeAt(0)), TOP = RAMP.length - 1;
   const MAXC = 200, MAXR = 90, GAP = 64, MOVE = 620, ZOOM = 1.5, SHIFT = 1.7;   /* ms between idle frames, ms per camera move */
   const still = motionPref(), dec = new TextDecoder(), clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-  let W = 1, H = 1, fs = 15, cw = 9, ax = 1.7, unit = 8, homeY = 0.5, cells, over, zbuf, owner, shade, pts, arm, sxs, sys, fxs, fys, N = 0;
+  let W = 1, H = 1, fs = 15, cw = 9, ax = 1.7, unit = 8, homeY = 0.5, cells, over, zbuf, owner, shade, pts, arm, sxs, sys, N = 0;
   let bx, by, bw, B = 0, brushKey = "", raf = 0, last = 0, t = 0, resized = 0, hot = 0, aimed = "center", tween = null;
   const cam = { x: 0.5, y: 0.5, s: 1 };
 
@@ -696,7 +703,7 @@ const SKY = (function () {
     unit = Math.min(room / 5.7, W / (5.9 * ax));    /* rows per knot unit at scale 1 */
     homeY = (padTop + room / 2 + 0.43 * unit) / H;  /* the knot reaches 3 units up but only about 2.15 down */
     N = clamp(Math.ceil(45 * unit * ax * ZOOM), 300, 1600);
-    pts = new Float32Array(N * 3); arm = new Uint8Array(N); sxs = new Int16Array(N); sys = new Int16Array(N); fxs = new Float32Array(N); fys = new Float32Array(N);
+    pts = new Float32Array(N * 3); arm = new Uint8Array(N); sxs = new Int16Array(N); sys = new Int16Array(N);
     for (let i = 0; i < N; i++) {
       const u = i / N * Math.PI * 2;
       pts[i * 3] = Math.sin(u) + 2 * Math.sin(2 * u); pts[i * 3 + 1] = Math.cos(u) - 2 * Math.cos(2 * u); pts[i * 3 + 2] = -Math.sin(3 * u);
@@ -706,7 +713,7 @@ const SKY = (function () {
     Object.assign(tween ? tween.to : cam, view(aimed));
   }
   function brush() {
-    const ry = Math.max(2, Math.round(unit * cam.s / 4.2)), rx = Math.max(2, Math.round(ry * ax));
+    const ry = Math.max(2, Math.round(unit * cam.s / ROPE)), rx = Math.max(2, Math.round(ry * ax));
     if (brushKey === rx + "x" + ry) return;
     brushKey = rx + "x" + ry;
     const dx = [], dy = [], w = [];
@@ -726,7 +733,7 @@ const SKY = (function () {
     for (let i = 0; i < N; i++) {
       const x0 = pts[i * 3], y0 = pts[i * 3 + 1], z = pts[i * 3 + 2], x = x0 * cc - y0 * sc, y = x0 * sc + y0 * cc;
       const x1 = x * ca + z * sa, z1 = -x * sa + z * ca, y1 = y * cb - z1 * sb, z2 = y * sb + z1 * cb;
-      const fx = fxs[i] = ox + x1 * sx, fy = fys[i] = oy + y1 * sy, cx = sxs[i] = Math.round(fx), cy = sys[i] = Math.round(fy), lit = (z2 + 1.4) / 2.8 * 0.75, id = arm[i];
+      const cx = sxs[i] = Math.round(ox + x1 * sx), cy = sys[i] = Math.round(oy + y1 * sy), lit = (z2 + 1.4) / 2.8 * 0.75, id = arm[i];
       for (let j = 0; j < B; j++) {
         const px = cx + bx[j], py = cy + by[j];
         if (px < 0 || py < 0 || px >= W || py >= H) continue;
@@ -739,26 +746,12 @@ const SKY = (function () {
     }
     /* the arm under the pointer moves to the bright layer, three steps denser */
     if (hot) for (let r = 0, k = 0, q = 0; r < H; r++, q++) for (let col = 0; col < W; col++, k++, q++) if (owner[k] === hot) { over[q] = RAMP[Math.min(TOP, shade[k] + 3)]; cells[q] = 32; }
-    /* the word rides the rope as real text: a stretch of the projected curve (in pixels) long enough
-       for it becomes an SVG path, reversed when it runs right to left so the word never reads backwards */
-    const rope = 2 * unit * cam.s / 4.2 * fs, size = rope * WORD_FILL, need = size * 0.62 * 6 * 1.35;
-    const pathPts = [];
-    let i0 = Math.floor((((t * 0.025 + 0.47) % 1) + 1) % 1 * N), run = 0, px = fxs[i0] * cw, py = fys[i0] * fs;
-    pathPts.push(px, py);
-    for (let n = 1; n < N && run < need; n++) {
-      const k = (i0 + n) % N, qx = fxs[k] * cw, qy = fys[k] * fs;
-      run += Math.hypot(qx - px, qy - py); px = qx; py = qy; pathPts.push(px, py);
-    }
-    const P = pathPts.length / 2, back = pathPts[P * 2 - 2] < pathPts[0];
-    let d = "";
-    for (let n = 0; n < P; n++) { const m = back ? P - 1 - n : n; d += (n ? "L" : "M") + pathPts[m * 2].toFixed(1) + " " + pathPts[m * 2 + 1].toFixed(1); }
-    wordPath.setAttribute("d", d); wordText.style.fontSize = size.toFixed(1) + "px";
     tBase.data = dec.decode(cells); tHi.data = dec.decode(over);
   }
   /* on home, the arm links sit at the arm tips */
   function place() {
     if (!document.body.classList.contains("home")) return;
-    const ux = unit * ax * cam.s * cw, uy = unit * cam.s * fs, cx = cam.x * W * cw, cy = cam.y * H * fs, tube = unit * cam.s / 4.2 * fs;
+    const ux = unit * ax * cam.s * cw, uy = unit * cam.s * fs, cx = cam.x * W * cw, cy = cam.y * H * fs, tube = unit * cam.s / ROPE * fs;
     $$("#nav a.arm").forEach(link => {
       const g = LOBES[link.dataset.lobe], w = link.offsetWidth, h = link.offsetHeight;
       link.style.setProperty("--x", clamp(cx + g.at[0] * ux + g.push[0] * (tube + 14 + w / 2), w / 2 + 8, window.innerWidth - w / 2 - 8) + "px");
