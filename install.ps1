@@ -145,19 +145,19 @@ $snippetPath = if (($snippetLocal) -and (Test-Path $snippetLocal)) { $snippetLoc
 }
 $mergeScript = @'
 import json, os, sys
-snippet = json.load(open(sys.argv[1]))
+snippet = json.load(open(sys.argv[1], encoding="utf-8"))
 home = os.path.expanduser('~')
 p = os.path.join(home, '.claude', 'settings.json')
-cur = json.load(open(p)) if os.path.exists(p) else {}
+cur = json.load(open(p, encoding='utf-8')) if os.path.exists(p) else {}
 cur.setdefault('env', {}).update(snippet.get('env', {}))
 for k in ('model', 'modelPicker', 'skillOverrides'):
     if k in snippet:
         cur[k] = snippet[k]
 os.makedirs(os.path.dirname(p), exist_ok=True)
 if os.path.exists(p):
-    open(p + '.bak-mlaude', 'w').write(open(p).read())
+    open(p + '.bak-mlaude', 'w', encoding='utf-8').write(open(p, encoding='utf-8').read())
     print('    backed up settings')
-json.dump(cur, open(p, 'w'), indent=2)
+json.dump(cur, open(p, 'w', encoding='utf-8'), indent=2)
 print('    patched ~/.claude/settings.json')
 '@
 # pipe the script to stdin: `python -` reads the program from stdin,
