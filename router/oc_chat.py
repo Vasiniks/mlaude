@@ -440,6 +440,11 @@ def serve(handler, data, auth, host, path):
             handler.end_headers()
             handler.wfile.write(payload)
         return
+    if not auth:
+        handler.send_error(502, "local OpenCode service unavailable and no OpenCode "
+                                "key stored for direct HTTPS: start `opencode serve` "
+                                "or add a key via the dashboard")
+        return
     body, _ = to_openai(data)
     conn = http.client.HTTPSConnection(host, timeout=STALL_SECONDS)
     try:

@@ -190,6 +190,29 @@ class SyncRestartTests(unittest.TestCase):
         self.assertIn("oc-beam-free",
                       [o["model"] for o in saved["modelPicker"]["options"]])
 
+    def test_sync_muse_flag_registers_latest_muse(self):
+        from urllib.parse import quote
+        ctx = Ctx()
+        ctx.store.set("meta-model-api", "k")
+        oc = quote(json.dumps({"data": [{"id": "beam-free"}]}))
+        meta = quote(json.dumps({"data": [{"id": "muse-spark-1.2"},
+                                          {"id": "muse-spark-1.3"},
+                                          {"id": "muse-image-1.0"}]}))
+        saved = dict(os.environ)
+        os.environ.pop("META_API_KEY", None)
+        try:
+            h = FakeHandler("POST", "/api/sync",
+                            {"models_url": "data:application/json," + oc,
+                             "muse": True,
+                             "meta_url": "data:application/json," + meta})
+            ctx.handle(h)
+        finally:
+            os.environ.clear()
+            os.environ.update(saved)
+        self.assertEqual(h.status, 200, h.wfile.getvalue().decode()[:200])
+        self.assertEqual(h.body_json()["muse"]["diff"]["added"],
+                         ["muse-spark-1.3"])
+
     def test_sync_wrong_method_405(self):
         ctx = Ctx()
         h = FakeHandler("GET", "/api/sync")

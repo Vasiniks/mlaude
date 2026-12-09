@@ -60,6 +60,10 @@ class KeyWiringTests(unittest.TestCase):
         self.store.set("opencode-api", "oc-secret")
         self.assertEqual(router.oc_key(store=self.store), "oc-secret")
 
+    def test_free_models_need_no_key(self):
+        self.assertFalse(router.needs_oc_key("oc-deepseek-v4.1-flash-free"))
+        self.assertTrue(router.needs_oc_key("oc-some-paid-model"))
+
     def test_oc_key_missing_is_none(self):
         self.assertIsNone(router.oc_key(store=self.store))
 

@@ -113,6 +113,12 @@ _ao_key = None
 _ao_loaded = False
 
 
+def needs_oc_key(model):
+    """Free oc- models run through the local OpenCode app, which signs in on
+    its own, so only paid models need a stored OpenCode key."""
+    return not (model or "").endswith("-free")
+
+
 def oc_key(store=None):
     """OpenCode key, cached per process: changing it needs a router restart."""
     global _oc_key, _oc_loaded
@@ -190,13 +196,13 @@ class Router(BaseHTTPRequestHandler):
                 self.send_error(400, "oc- models only serve POST /v1/messages")
                 return
             key = oc_key()
-            if not key:
+            if not key and needs_oc_key(model):
                 self.send_error(502, "OpenCode API key not found: set OPENCODE_API_KEY "
                                      "or add it via the dashboard, then restart the router")
                 return
             try:
                 cfg = connections.effective()
-                oc_chat.serve(self, data, "Bearer " + key,
+                oc_chat.serve(self, data, ("Bearer " + key) if key else None,
                               cfg["oc_host"], cfg["oc_path"])
             except oc_chat.Unsupported as e:
                 status, payload = unsupported_error(model, str(e))
