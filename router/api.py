@@ -118,7 +118,8 @@ def _do_restart():
 
 
 def handle(handler, store=None, settings_path=None, ui_path=None,
-           connections_path=None, log_paths=None, on_restart=None):
+           connections_path=None, log_paths=None, on_restart=None,
+           prefs_path=None):
     """Serve one local /ui or /api/* request. Always returns True."""
     if log_paths is None:
         log_paths = _default_log_paths()
@@ -260,10 +261,12 @@ def handle(handler, store=None, settings_path=None, ui_path=None,
                                          + cfg["oc_models_path"])
         prune = bool(body.get("prune"))
         try:
-            info = {m["id"]: m for m in sync.fetch_model_list(url, auth)}
-            ids = sync.filter_free(list(info))
+            excluded = sync.load_excluded(prefs_path)
+            listing = sync.fetch_model_list(url, auth)
+            info = {m["id"]: m for m in listing}
+            ids = sync.oc_available(listing, has_key=bool(key))
             diff = sync.apply_sync(ids, settings_path or SETTINGS_PATH,
-                                   prune=prune, info=info)
+                                   prune=prune, info=info, exclude=excluded)
         except sync.SyncError as e:
             _err(handler, 502, str(e))
             return True
@@ -279,7 +282,8 @@ def handle(handler, store=None, settings_path=None, ui_path=None,
                         body.get("meta_url") or sync.META_MODELS_URL,
                         "Bearer " + meta_key)
                     out["muse"] = {"diff": sync.apply_muse(
-                        meta_ids, settings_path or SETTINGS_PATH, prune=prune)}
+                        meta_ids, settings_path or SETTINGS_PATH, prune=prune,
+                        exclude=excluded)}
                 except sync.SyncError as e:
                     out["muse"] = {"error": str(e)}
         _json(handler, 200, out)
@@ -294,9 +298,61 @@ def handle(handler, store=None, settings_path=None, ui_path=None,
         (on_restart or _do_restart)()
         return True
 
+    if bare == "/api/catalog" and handler.command == "GET":
+        # Everything each provider offers, with picker / switched-off flags.
+        # A provider that can't be listed comes back empty with an error.
+        cfg = connections.effective(connections_path)
+        oc_key = keys.get_key("opencode", store=store)
+        errors, listing, meta_ids = {}, [], []
+        oc_url = (query.get("oc_url") or [None])[0] or (
+            "https://" + cfg["oc_host"] + cfg["oc_models_path"])
+        try:
+            listing = sync.fetch_model_list(oc_url, ("Bearer " + oc_key) if oc_key else None)
+        except sync.SyncError as e:
+            errors["opencode"] = str(e)
+        meta_key = keys.get_key("meta", store=store)
+        if not meta_key:
+            errors["meta"] = "no Meta key stored"
+        else:
+            try:
+                meta_ids = sync.fetch_models(
+                    (query.get("meta_url") or [None])[0] or sync.META_MODELS_URL,
+                    "Bearer " + meta_key)
+            except sync.SyncError as e:
+                errors["meta"] = str(e)
+        try:
+            cat = sync.catalog(listing, meta_ids, settings_path or SETTINGS_PATH,
+                               has_oc_key=bool(oc_key),
+                               excluded=sync.load_excluded(prefs_path))
+        except sync.SyncError as e:
+            _err(handler, 500, str(e), etype="api_error")
+            return True
+        cat["errors"] = errors
+        _json(handler, 200, cat)
+        return True
+
+    if bare == "/api/picker" and handler.command == "POST":
+        # {"include": [{"model", "label", "context"}], "exclude": ["id"]}
+        body, err = _read_json(handler)
+        if err:
+            _err(handler, 400, err)
+            return True
+        include, exclude = body.get("include") or [], body.get("exclude") or []
+        if not isinstance(include, list) or not isinstance(exclude, list):
+            _err(handler, 400, "include and exclude must be lists")
+            return True
+        try:
+            out = sync.set_picker(settings_path or SETTINGS_PATH, prefs_path,
+                                  include=include, exclude=exclude)
+        except sync.SyncError as e:
+            _err(handler, 400, str(e))
+            return True
+        _json(handler, 200, out)
+        return True
+
     if bare.startswith("/api/"):
-        if bare in ("/api/status", "/api/models", "/api/log",
-                    "/api/sync", "/api/restart", "/api/slots"):
+        if bare in ("/api/status", "/api/models", "/api/log", "/api/sync",
+                    "/api/restart", "/api/slots", "/api/catalog", "/api/picker"):
             _err(handler, 405, "method not allowed")
         elif handler.command in ("GET", "HEAD", "POST"):
             _err(handler, 404, "unknown API route", etype="not_found_error")

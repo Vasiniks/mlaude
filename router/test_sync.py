@@ -213,6 +213,94 @@ class LabelTests(unittest.TestCase):
                          "OpenCode free · 256K context (262,144)")
 
 
+OC_LISTING = [
+    {"id": "deepseek-v4.1-flash-free", "name": "DeepSeek V4.1 Flash Free",
+     "type": "chat", "limit": {"context": 200000}},
+    {"id": "big-pro", "name": "Big Pro", "type": "chat",
+     "limit": {"context": 400000}},
+    {"id": "jev-1.13-free", "name": "Jev", "type": "chat"},
+    {"id": "embedder-free", "name": "Embedder", "type": "embedding"},
+]
+
+
+class ChoiceTests(unittest.TestCase):
+    def prefs(self):
+        return os.path.join(tempfile.mkdtemp(prefix="mlaude-prefs-"), "picker.json")
+
+    def test_oc_available_free_without_key_all_with_key(self):
+        self.assertEqual(sync.oc_available(OC_LISTING, has_key=False),
+                         ["deepseek-v4.1-flash-free"])
+        self.assertEqual(sync.oc_available(OC_LISTING, has_key=True),
+                         ["deepseek-v4.1-flash-free", "big-pro"])
+
+    def test_sync_skips_excluded(self):
+        path = settings_file({})
+        diff = sync.apply_sync(["deepseek-v4.1-flash-free", "big-pro"], path,
+                               exclude={"oc-big-pro"})
+        self.assertEqual(diff["added"], ["oc-deepseek-v4.1-flash-free"])
+
+    def test_excluded_newest_muse_is_not_replaced_by_older(self):
+        path = settings_file({})
+        diff = sync.apply_muse(META_IDS, path, exclude={"muse-wonder-1.0", "muse-ember-1.1"})
+        self.assertEqual(sorted(diff["added"]),
+                         ["muse-spark-1.3", "muse-spark-1.3-contributor"])
+
+    def test_set_picker_include_and_exclude(self):
+        path, prefs = settings_file({"modelPicker": {"options": [
+            {"model": "oc-big-pro", "label": "Big Pro"}]}}), self.prefs()
+        out = sync.set_picker(path, prefs,
+                              include=[{"model": "muse-spark-1.2", "label": "ignored"},
+                                       {"model": "oc-deepseek-v4.1-flash-free",
+                                        "label": "DeepSeek V4.1 Flash Free", "context": 200000}],
+                              exclude=["oc-big-pro"])
+        self.assertEqual(out, {"added": ["muse-spark-1.2", "oc-deepseek-v4.1-flash-free"],
+                               "removed": ["oc-big-pro"]})
+        opts = {o["model"]: o for o in json.load(
+            open(path, encoding="utf-8"))["modelPicker"]["options"]}
+        self.assertEqual(opts["muse-spark-1.2"]["label"], "Muse Spark 1.2")
+        self.assertEqual(opts["oc-deepseek-v4.1-flash-free"]["label"], "DeepSeek V4.1 Flash")
+        self.assertNotIn("oc-big-pro", opts)
+        self.assertEqual(sync.load_excluded(prefs), {"oc-big-pro"})
+        sync.set_picker(path, prefs, include=[{"model": "oc-big-pro", "label": "Big Pro"}])
+        self.assertEqual(sync.load_excluded(prefs), set())
+
+    def test_set_picker_rejects_unknown_prefix(self):
+        with self.assertRaises(sync.SyncError):
+            sync.set_picker(settings_file({}), self.prefs(),
+                            include=[{"model": "claude-opus-5-5"}])
+
+    def test_catalog_lists_everything_with_flags(self):
+        path = settings_file({"modelPicker": {"options": [
+            {"model": "muse-spark-1.3", "label": "Muse Spark 1.3"},
+            {"model": "claude-opus-5-5", "label": "Opus"}]}})
+        cat = sync.catalog(OC_LISTING, META_IDS, path, has_oc_key=False,
+                           excluded={"muse-wonder-1.0"})
+        meta = {m["model"]: m for m in cat["meta"]}
+        self.assertEqual(sorted(meta), sorted(sync.muse_chat_ids(META_IDS)))
+        self.assertTrue(meta["muse-spark-1.3"]["in_picker"])
+        self.assertTrue(meta["muse-spark-1.3"]["newest"])
+        self.assertFalse(meta["muse-spark-1.2"]["newest"])
+        self.assertTrue(meta["muse-wonder-1.0"]["excluded"])
+        self.assertEqual(meta["muse-spark-1.2"]["context"], sync.MUSE_CONTEXT)
+        oc = {m["model"]: m for m in cat["opencode"]}
+        self.assertEqual(sorted(oc), ["oc-big-pro", "oc-deepseek-v4.1-flash-free"])
+        self.assertFalse(oc["oc-big-pro"]["usable"])
+        self.assertTrue(oc["oc-deepseek-v4.1-flash-free"]["free"])
+        self.assertEqual(oc["oc-deepseek-v4.1-flash-free"]["context"], 200000)
+        self.assertEqual([m["model"] for m in cat["anthropic"]], ["claude-opus-5-5"])
+
+    def test_main_respects_prefs_file(self):
+        path, prefs = settings_file({}), self.prefs()
+        sync.save_excluded({"muse-wonder-1.0"}, prefs)
+        rc = sync.main(["--skip-oc", "--meta-url",
+                        models_url({"data": [{"id": i} for i in META_IDS]}),
+                        "--meta-key", "test", "--settings", path, "--prefs", prefs])
+        self.assertEqual(rc, 0)
+        models = [o["model"] for o in json.load(
+            open(path, encoding="utf-8"))["modelPicker"]["options"]]
+        self.assertNotIn("muse-wonder-1.0", models)
+
+
 class FetchTests(unittest.TestCase):
     def test_data_url(self):
         url = models_url({"data": [{"id": "beam-free"}, {"id": "beam-pro"}]})
