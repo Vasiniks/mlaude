@@ -30,7 +30,7 @@ A tiny **stdlib-only Python** localhost proxy on `127.0.0.1:8787` — no Docker,
 
 ## Why
 
-Different tasks want different models. `muse-spark-1.3` gives you **1M context**. OpenCode gives you **free-tier models**. Anthropic gives you your regular login. mlaude lets you switch between them mid-session by just picking a different model — the router handles the translation so skills, tools, and context stay intact.
+Different tasks want different models. Every Muse model (`muse-wonder-1.0`, `muse-spark-1.3`, `muse-ember-1.1`) gives you **1M context** (1,048,576 tokens). OpenCode gives you **free-tier models**. Anthropic gives you your regular login. mlaude lets you switch between them mid-session by just picking a different model — the router handles the translation so skills, tools, and context stay intact.
 
 ## Quick start
 
@@ -55,7 +55,7 @@ The installer:
 1. Copies `router/` + `app/` to `~/.local/share/claude-router/`
 2. Asks for your **Meta API key** once → Keychain (`meta-model-api`) on Mac, user env var `META_API_KEY` on Windows
 3. Autostarts the proxy on `127.0.0.1:8787` (LaunchAgent on Mac, Scheduled Task at logon on Windows)
-4. Merges `config/claude-settings.snippet.json` into `~/.claude/settings.json` (backup at `settings.json.bak-mlaude`): sets `ANTHROPIC_BASE_URL`, 1M context, the `muse-spark-1.3-contributor` picker entry, and skill overrides
+4. Merges `config/claude-settings.snippet.json` into `~/.claude/settings.json` (backup at `settings.json.bak-mlaude`): sets `ANTHROPIC_BASE_URL`, max context (1,048,576), the latest Muse picker entries, and skill overrides
 
 Then **restart Claude Code** and pick `Muse Spark 1.3 (contributor)` from the model picker.
 
@@ -70,7 +70,7 @@ mlaude status          # router up? autostart? key? log tail
 mlaude start           # start now
 mlaude stop            # stop now (keeps login autostart)
 mlaude restart         # stop + start (picks up key changes)
-mlaude sync            # fetch OpenCode models into the picker
+mlaude sync            # fetch OpenCode free + newest Muse models into the picker
 mlaude keys            # masked key status; `keys set <svc>` stores one
 mlaude open            # open the dashboard in your browser
 mlaude auto            # ensure start-at-login (idempotent)
@@ -86,6 +86,21 @@ mlaude help
 ---
 
 ## Models
+
+### Muse models (`muse-*`)
+
+The installer puts the latest Muse model from each family in the picker, all at Meta's full **1,048,576-token** context:
+
+| Model ID | Picker label | Notes |
+|---|---|---|
+| `muse-wonder-1.0` | Muse Wonder 1.0 | Meta's most capable, for long-horizon agentic coding |
+| `muse-spark-1.3-contributor` | Muse Spark 1.3 (contributor) | default; contributor mode |
+| `muse-spark-1.3` | Muse Spark 1.3 | standard mode |
+| `muse-ember-1.1` | Muse Ember 1.1 | smallest and cheapest, 512K max output |
+
+**Staying current:** `mlaude sync` (and the daily sync job) asks Meta's `/v1/models` for its list and registers the newest Muse chat model of every family and mode, so a new release (say `muse-spark-1.4` or a new family) lands in the picker automatically. It also raises `CLAUDE_CODE_MAX_CONTEXT_TOKENS` to 1,048,576 if it's lower (never lowers it). Image/voice models are skipped. Meta's list carries no context size, so the window is the `MUSE_CONTEXT` constant in `router/sync.py`; bump it there if Meta raises it. `--skip-muse` / `--skip-oc` limit a run to one source; `--prune` also drops `muse-` entries Meta no longer lists.
+
+Older IDs (`muse-spark-1.2`, `muse-spark-1.1`, `muse-ember-1.0`, …) still route fine; add them with `add-model.py` if you want them.
 
 ### Adding any model
 
@@ -126,11 +141,12 @@ Each `oc-` turn creates a short-lived OpenCode session, prompts it, and deletes 
 
 `mlaude open` or open `http://127.0.0.1:8787/ui` in your browser.
 
-- Status tiles with a live connection ring + restart button
-- Masked key management + custom key slots (e.g. a second OpenCode key — add, activate, restart)
-- Connection editing, model table + sync-now button
-- Log tail, restart control
-- Apple-style design with light/dark support; served directly by the router, no extra server
+- **Home is the ASCII trefoil**, slowly rocking, with `mlaude` travelling along the knot
+- **The knot's arms are the navigation:** click an arm or press ↑ Models · → Keys & Connections · ← Log · ↓/Esc home — the view pans toward that arm and the page slides in (remap via the `TABS` array in `ui.html`)
+- Model picker table (name, id, context) + **Sync models** (OpenCode free + newest Muse)
+- Masked keys + custom key slots, OpenCode endpoint editing
+- Log tail with auto-refresh, router state + restart
+- Coding font only, mlaude blue on black or white (follows system theme); no external requests, works offline
 
 > Keys are cached per process — restart the router after changing them.
 
@@ -175,7 +191,7 @@ Claude Code  →  127.0.0.1:8787  →  route_for(model)
 
 **Skills are shared, not split.** The proxy never filters tools — `merge_embedded_tools()` re-attaches tool definitions carried inside extension blocks, and unknown block types degrade to text (logged to stderr) instead of failing the turn. All backends see the same skills/context; only the transport changes.
 
-**Context = 1M.** The settings snippet sets `CLAUDE_CODE_MAX_CONTEXT_TOKENS=1000000`. Meta turns use `prompt_cache_key=claude-code` + 24h retention so repeated prefixes bill as cached input.
+**Context = 1M.** The settings snippet sets `CLAUDE_CODE_MAX_CONTEXT_TOKENS=1048576`, the full window Meta lists for every Muse model. Meta turns use `prompt_cache_key=claude-code` + 24h retention so repeated prefixes bill as cached input.
 
 **The one diff from the live machine:** `router/router.py` is byte-identical to the proven Mac install except `meta_key()` checks `META_API_KEY` env first, then Keychain — that's what makes Windows work with zero new dependencies. Everything else (schema fixes, TTL stripping, stall/ping guards, stream translation) is untouched.
 
