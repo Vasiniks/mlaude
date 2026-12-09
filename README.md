@@ -111,6 +111,8 @@ The installer puts the latest Muse model from each family in the picker, all at 
 
 **Staying current:** `mlaude sync` (and the daily sync job) asks Meta's `/v1/models` for its list and registers the newest Muse chat model of every family and mode, so a new release (say `muse-spark-1.4` or a new family) lands in the picker automatically. It also raises `CLAUDE_CODE_MAX_CONTEXT_TOKENS` to 1,048,576 if it's lower (never lowers it). Image/voice models are skipped. Meta's list carries no context size, so the window is the `MUSE_CONTEXT` constant in `router/sync.py`; bump it there if Meta raises it. `--skip-muse` / `--skip-oc` limit a run to one source; `--prune` also drops `muse-` entries Meta no longer lists.
 
+**Choosing models:** the dashboard's Models page lists every model each provider offers: all Muse versions (newest of each family marked) and every OpenCode chat model. Each one has a switch that adds or removes it from the picker immediately. Models you switch off are remembered in `~/.config/mlaude/picker.json` (override with `MLAUDE_PICKER_FILE`) and sync never adds them back; switching one on again undoes that. `sync.py --prefs PATH` reads a different file.
+
 Older IDs (`muse-spark-1.2`, `muse-spark-1.1`, `muse-ember-1.0`, …) still route fine; add them with `add-model.py` if you want them.
 
 ### Adding any model
@@ -133,12 +135,12 @@ Backs up settings first, never duplicates (re-running updates the entry), preser
 ### OpenCode models (`oc-*`)
 
 ```bash
-mlaude sync                # register free models as oc-<id> (no key needed)
+mlaude sync                # register every usable model as oc-<id> (free ones need no key)
 mlaude sync --prune        # …and drop stale oc- entries
 mlaude keys set opencode   # only for paid models (prompts, never echoed)
 ```
 
-Free `*-free` models go through your **local OpenCode app** (`opencode serve --service`), so OpenCode's gateway sees a genuine client — no billing, no key needed for free tier. Direct HTTPS to `opencode.ai` is only a fallback for billed keys.
+Free `*-free` models go through your **local OpenCode app** (`opencode serve --service`), so OpenCode's gateway sees a genuine client — no billing, no key needed for free tier. Direct HTTPS to `opencode.ai` is only a fallback for billed keys. Sync adds every free chat model, plus the paid ones once an OpenCode key is stored; the dashboard lists the paid ones either way, switched off until there's a key.
 
 Picker entries use OpenCode's display names and context, e.g. **DeepSeek V4.1 Flash** — *OpenCode free · 200K context (200,000)*. A name that clashes with another source's model gets `(OpenCode)` appended.
 
@@ -156,7 +158,7 @@ Each `oc-` turn creates a short-lived OpenCode session, prompts it, and deletes 
 
 - **Home is the ASCII trefoil**, slowly rocking, with `mlaude` travelling along the knot
 - **The knot's arms are the navigation:** click an arm or press ↑ Models · → Keys & Connections · ← Log · ↓/Esc home — the view pans toward that arm and the page slides in (remap via the `TABS` array in `ui.html`)
-- Model picker table (name, id, context) + **Sync models** (OpenCode free + newest Muse)
+- **Models:** an expandable section per provider (Meta, OpenCode, Anthropic) listing every available model with its context and an on/off switch; OpenCode has a filter and a free-only switch. **Sync models** adds every usable OpenCode model and the newest of each Muse family, skipping ones you switched off
 - Masked keys + custom key slots, OpenCode endpoint editing
 - Log tail with auto-refresh, router state + restart
 - Coding font only, mlaude blue on black or white (follows system theme); no external requests, works offline
