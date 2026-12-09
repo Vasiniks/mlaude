@@ -61,6 +61,7 @@ class Ctx:
         kw.setdefault("ui_path", self.ui)
         kw.setdefault("connections_path", self.conns)
         kw.setdefault("log_paths", [os.path.join(self.tmp, "no.log")])
+        kw.setdefault("prefs_path", os.path.join(self.tmp, "picker.json"))
         return api.handle(*args, **kw)
 
     def on_restart(self):
@@ -173,6 +174,11 @@ class ModelsLogTests(unittest.TestCase):
                          {"lines": ["line7", "line8", "line9"]})
 
 
+def sync_mod():
+    import sync
+    return sync
+
+
 class SyncRestartTests(unittest.TestCase):
     def test_sync_registers(self):
         import sync as sync_mod
@@ -212,6 +218,46 @@ class SyncRestartTests(unittest.TestCase):
         self.assertEqual(h.status, 200, h.wfile.getvalue().decode()[:200])
         self.assertEqual(h.body_json()["muse"]["diff"]["added"],
                          ["muse-spark-1.3"])
+
+    def test_picker_switches_models_and_remembers_off(self):
+        ctx = Ctx()
+        prefs = os.path.join(ctx.tmp, "picker.json")
+        h = FakeHandler("POST", "/api/picker",
+                        {"include": [{"model": "muse-spark-1.2"}],
+                         "exclude": ["oc-gone-free"]})
+        ctx.handle(h, prefs_path=prefs)
+        self.assertEqual(h.status, 200, h.wfile.getvalue().decode()[:200])
+        self.assertEqual(h.body_json(), {"added": ["muse-spark-1.2"], "removed": []})
+        self.assertEqual(sync_mod().load_excluded(prefs), {"oc-gone-free"})
+
+    def test_picker_rejects_other_prefixes(self):
+        ctx = Ctx()
+        h = FakeHandler("POST", "/api/picker", {"include": [{"model": "claude-x"}]})
+        ctx.handle(h, prefs_path=os.path.join(ctx.tmp, "picker.json"))
+        self.assertEqual(h.status, 400)
+
+    def test_catalog_lists_providers(self):
+        from urllib.parse import quote
+        ctx = Ctx()
+        ctx.store.set("meta-model-api", "k")
+        oc = quote(json.dumps({"data": [{"id": "beam-free", "name": "Beam Free",
+                                         "type": "chat", "limit": {"context": 1000}}]}))
+        meta = quote(json.dumps({"data": [{"id": "muse-spark-1.2"}, {"id": "muse-spark-1.3"}]}))
+        saved = dict(os.environ)
+        os.environ.pop("META_API_KEY", None)
+        os.environ.pop("OPENCODE_API_KEY", None)
+        try:
+            h = FakeHandler("GET", "/api/catalog?oc_url=" + quote("data:application/json," + oc, safe="")
+                            + "&meta_url=" + quote("data:application/json," + meta, safe=""))
+            ctx.handle(h, prefs_path=os.path.join(ctx.tmp, "picker.json"))
+        finally:
+            os.environ.clear()
+            os.environ.update(saved)
+        self.assertEqual(h.status, 200, h.wfile.getvalue().decode()[:300])
+        body = h.body_json()
+        self.assertEqual([m["model"] for m in body["meta"]], ["muse-spark-1.3", "muse-spark-1.2"])
+        self.assertEqual([m["label"] for m in body["opencode"]], ["Beam"])
+        self.assertEqual(body["errors"], {})
 
     def test_sync_wrong_method_405(self):
         ctx = Ctx()

@@ -52,6 +52,9 @@ CONTEXT_ENV = "CLAUDE_CODE_MAX_CONTEXT_TOKENS"
 # Meta also lists non-chat models under muse-*; families containing any of
 # these words are never registered.
 MUSE_NON_CHAT = ("image", "voice", "transcribe", "embed", "tts")
+# Models switched off in the dashboard; sync never re-adds them.
+PREFS_FILE = os.path.join(os.path.expanduser("~"), ".config", "mlaude",
+                          "picker.json")
 _MUSE_ID = re.compile(r"^muse-([a-z][a-z-]*?)-(\d+(?:\.\d+)*)(?:-([a-z][a-z0-9-]*))?$")
 
 
@@ -92,6 +95,55 @@ def filter_free(ids):
     return [i for i in ids
             if isinstance(i, str) and i.endswith("-free")
             and i not in JEV_EXCLUDE]
+
+
+def oc_available(listing, has_key=False):
+    """OpenCode chat models this install can use: every free one, plus the
+    paid ones when an OpenCode key is stored. Jev and non-chat models
+    (embeddings, ...) are never included."""
+    out = []
+    for m in listing:
+        i = m.get("id") if isinstance(m, dict) else None
+        if not isinstance(i, str) or i in JEV_EXCLUDE:
+            continue
+        if m.get("type") not in (None, "chat"):
+            continue
+        if i.endswith("-free") or has_key:
+            out.append(i)
+    return out
+
+
+def prefs_path(path=None):
+    return path or os.environ.get("MLAUDE_PICKER_FILE") or PREFS_FILE
+
+
+def load_excluded(path=None):
+    """Model ids switched off in the dashboard."""
+    try:
+        with open(prefs_path(path), encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return set()
+    ex = data.get("exclude") if isinstance(data, dict) else None
+    return set(i for i in ex if isinstance(i, str)) if isinstance(ex, list) else set()
+
+
+def save_excluded(excluded, path=None):
+    p = prefs_path(path)
+    parent = os.path.dirname(p)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=parent or None, suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump({"exclude": sorted(excluded)}, f, indent=2)
+        os.replace(tmp, p)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def short_ctx(n):
@@ -170,21 +222,23 @@ def muse_entry(model_id):
             "description": describe("Meta", MUSE_CONTEXT)}
 
 
-def apply_sync(model_ids, settings_path, prune=False, info=None):
+def apply_sync(model_ids, settings_path, prune=False, info=None, exclude=None):
     """Merge oc- entries into the picker. `info` maps id -> model-list entry
-    (name, context). Returns diff
+    (name, context); picker ids in `exclude` are skipped. Returns diff
     {"added": [...], "updated": [...], "pruned": [...]} (model ids)."""
-    info = info or {}
-    entries = [entry_for(i, info.get(i)) for i in model_ids]
+    info, exclude = info or {}, exclude or set()
+    entries = [entry_for(i, info.get(i)) for i in model_ids
+               if "oc-" + i not in exclude]
     return _merge(entries, settings_path, prefix="oc-", prune=prune,
                   keep=set(e["model"] for e in entries))
 
 
-def apply_muse(meta_ids, settings_path, prune=False):
+def apply_muse(meta_ids, settings_path, prune=False, exclude=None):
     """Merge the newest Muse chat models into the picker and raise the
     context limit to MUSE_CONTEXT if lower. With prune, drops muse- entries
     Meta no longer lists at all (older versions still listed are kept)."""
-    entries = [muse_entry(i) for i in latest_muse(meta_ids)]
+    exclude = exclude or set()
+    entries = [muse_entry(i) for i in latest_muse(meta_ids) if i not in exclude]
     return _merge(entries, settings_path, prefix="muse-", prune=prune,
                   keep=set(muse_chat_ids(meta_ids)),
                   min_env={CONTEXT_ENV: MUSE_CONTEXT})
@@ -192,17 +246,7 @@ def apply_muse(meta_ids, settings_path, prune=False):
 
 def _merge(entries, settings_path, prefix, prune, keep, min_env=None):
     wanted = {e["model"]: e for e in entries}
-    if os.path.exists(settings_path):
-        with open(settings_path, encoding="utf-8") as f:
-            try:
-                cur = json.load(f)
-            except ValueError as e:
-                raise SyncError("%s is not valid JSON: %s"
-                                % (settings_path, e))
-        with open(settings_path, encoding="utf-8") as f:
-            before = f.read()
-    else:
-        cur, before = {}, None
+    cur, before = _read_settings(settings_path)
     picker = cur.setdefault("modelPicker", {})
     options = picker.setdefault("options", [])
     # A label already used by another source's model (e.g. OpenCode's free
@@ -245,25 +289,127 @@ def _merge(entries, settings_path, prefix, prune, keep, min_env=None):
             env[name] = str(floor)
             env_changed = True
     if any(diff.values()) or env_changed:
-        if before is not None:
-            with open(settings_path + BACKUP_SUFFIX, "w",
-                      encoding="utf-8") as f:
-                f.write(before)
-        parent = os.path.dirname(settings_path)
-        if parent:
-            os.makedirs(parent, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=parent or None, suffix=".tmp")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(cur, f, indent=2)
-            os.replace(tmp, settings_path)
-        except BaseException:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
-            raise
+        _write_settings(cur, before, settings_path)
     return diff
+
+
+def _read_settings(settings_path):
+    """(parsed settings, raw text or None when the file doesn't exist)."""
+    if not os.path.exists(settings_path):
+        return {}, None
+    with open(settings_path, encoding="utf-8") as f:
+        before = f.read()
+    try:
+        return json.loads(before), before
+    except ValueError as e:
+        raise SyncError("%s is not valid JSON: %s" % (settings_path, e))
+
+
+def _write_settings(cur, before, settings_path):
+    """Back up the old text, then write atomically (temp + rename)."""
+    if before is not None:
+        with open(settings_path + BACKUP_SUFFIX, "w", encoding="utf-8") as f:
+            f.write(before)
+    parent = os.path.dirname(settings_path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=parent or None, suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(cur, f, indent=2)
+        os.replace(tmp, settings_path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def set_picker(settings_path, prefs=None, include=(), exclude=()):
+    """Switch models on or off in the picker by hand (the dashboard).
+
+    include: [{"model", "label", "context"}] for muse-/oc- ids. Muse labels
+    are rebuilt from the id; OpenCode ones come from the given display name
+    and context. exclude: model ids to remove. Switched-off ids are
+    remembered in the prefs file so sync won't bring them back; switching
+    one on again forgets that. Returns {"added": [...], "removed": [...]}."""
+    entries = []
+    for item in include or ():
+        m = item.get("model") if isinstance(item, dict) else None
+        if isinstance(m, str) and _parse_muse(m):
+            entries.append(muse_entry(m))
+        elif isinstance(m, str) and m.startswith("oc-") and len(m) > 3:
+            ctx = item.get("context")
+            entries.append(entry_for(m[3:], {
+                "name": item.get("label") or "",
+                "limit": {"context": ctx if isinstance(ctx, int) else None}}))
+        else:
+            raise SyncError("can only switch muse- and oc- models: %r" % (m,))
+    drop = set(i for i in exclude or () if isinstance(i, str))
+    cur, before = _read_settings(settings_path)
+    options = cur.setdefault("modelPicker", {}).setdefault("options", [])
+    out = {"added": [], "removed": []}
+    have = set(o.get("model") for o in options if isinstance(o, dict))
+    kept = []
+    for o in options:
+        if isinstance(o, dict) and o.get("model") in drop:
+            out["removed"].append(o["model"])
+        else:
+            kept.append(o)
+    for e in entries:
+        if e["model"] not in have and e["model"] not in drop:
+            kept.append(e)
+            out["added"].append(e["model"])
+    cur["modelPicker"]["options"] = kept
+    if out["added"] or out["removed"]:
+        _write_settings(cur, before, settings_path)
+    excluded = load_excluded(prefs)
+    after = (excluded | drop) - set(e["model"] for e in entries)
+    if after != excluded:
+        save_excluded(after, prefs)
+    return out
+
+
+def catalog(oc_listing, meta_ids, settings_path, has_oc_key=False, excluded=()):
+    """Everything each provider offers, for the dashboard's model chooser.
+
+    {"meta": [...], "opencode": [...], "anthropic": [...]}; each item is a
+    picker entry plus "context", "in_picker" and "excluded", with "newest"
+    on Muse models and "free"/"usable" on OpenCode ones. Anthropic lists the
+    picker's own non-muse/oc entries (Anthropic publishes no list here)."""
+    cur, _ = _read_settings(settings_path)
+    options = [o for o in (cur.get("modelPicker") or {}).get("options") or []
+               if isinstance(o, dict) and isinstance(o.get("model"), str)]
+    picked = set(o["model"] for o in options)
+    excluded = set(excluded or ())
+    newest = set(latest_muse(meta_ids or []))
+
+    def muse_key(i):
+        family, version, mode = _parse_muse(i)
+        return (family, mode, tuple(-v for v in version))
+    meta = []
+    for i in sorted(muse_chat_ids(meta_ids or []), key=muse_key):
+        e = muse_entry(i)
+        e.update(context=MUSE_CONTEXT, newest=i in newest,
+                 in_picker=i in picked, excluded=i in excluded)
+        meta.append(e)
+    opencode = []
+    for m in oc_listing or []:
+        i = m.get("id") if isinstance(m, dict) else None
+        if not isinstance(i, str) or i in JEV_EXCLUDE or m.get("type") not in (None, "chat"):
+            continue
+        e = entry_for(i, m)
+        free = i.endswith("-free")
+        ctx = (m.get("limit") or {}).get("context")
+        e.update(context=ctx if isinstance(ctx, int) else None, free=free,
+                 usable=free or bool(has_oc_key), in_picker=e["model"] in picked,
+                 excluded=e["model"] in excluded)
+        opencode.append(e)
+    opencode.sort(key=lambda e: (not e["free"], e["label"].lower()))
+    anthropic = [dict(o, in_picker=True) for o in options
+                 if not o["model"].startswith(("muse-", "oc-"))]
+    return {"meta": meta, "opencode": opencode, "anthropic": anthropic}
 
 
 def default_settings_path():
@@ -287,8 +433,11 @@ def main(argv=None):
     ap.add_argument("--meta-url", default=None, help="Meta model list")
     ap.add_argument("--meta-key", default=None)
     ap.add_argument("--skip-muse", action="store_true")
+    ap.add_argument("--prefs", default=None,
+                    help="switched-off models file (default ~/.config/mlaude/picker.json)")
     args = ap.parse_args(argv)
     rc = 0
+    excluded = load_excluded(args.prefs)
 
     if not args.skip_oc:
         key = (args.key or "").strip() or keys.get_key("opencode")
@@ -301,13 +450,13 @@ def main(argv=None):
         try:
             listing = fetch_model_list(url, auth)
             info = {m["id"]: m for m in listing}
-            ids = filter_free(list(info))
+            ids = oc_available(listing, has_key=bool(key))
             if args.dry_run:
                 print("would register %d models: %s"
                       % (len(ids), ", ".join("oc-" + i for i in ids) or "(none)"))
             else:
-                _report("sync", apply_sync(ids, args.settings,
-                                           prune=args.prune, info=info))
+                _report("sync", apply_sync(ids, args.settings, prune=args.prune,
+                                           info=info, exclude=excluded))
         except SyncError as e:
             print("error: %s" % e, file=sys.stderr)
             rc = 1
@@ -323,7 +472,8 @@ def main(argv=None):
             if args.dry_run:
                 print("would register %s" % (", ".join(latest_muse(ids)) or "(none)"))
             else:
-                _report("muse", apply_muse(ids, args.settings, prune=args.prune))
+                _report("muse", apply_muse(ids, args.settings, prune=args.prune,
+                                           exclude=excluded))
         except SyncError as e:
             print("error: muse: %s" % e, file=sys.stderr)
             rc = 1
