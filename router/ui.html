@@ -179,23 +179,27 @@ body.home .banner, body:not(.home) #pending-note { display: none; }
 .resolved { font-size: 16px; line-height: 1.8; color: var(--ink-2); overflow-wrap: anywhere; border-top: 2px solid var(--rule); padding-top: 16px; }
 .resolved b { color: var(--ink); font-weight: 700; }
 
-/* models */
-.mix { display: flex; flex-wrap: wrap; gap: 10px 6px; }
-.mix button { min-width: max-content; display: grid; gap: 8px; padding: 0 0 6px; border: 0; background: none; color: var(--ink); font: 16px/1.3 var(--mono); text-align: left; cursor: pointer; }
-.mix i { display: block; height: 16px; border-radius: 3px; background: var(--blue); }
-.mix [data-f="oc"] i { background: repeating-linear-gradient(135deg, var(--blue) 0 5px, transparent 5px 10px); box-shadow: inset 0 0 0 2px var(--blue); }
-.mix [data-f="other"] i { background: transparent; box-shadow: inset 0 0 0 2px var(--blue); }
-.mix span { justify-self: start; padding: 2px 6px; border-radius: 3px; }
-.mix button:hover span { color: var(--blue-ink); }
-.mix button[aria-pressed="true"] span { background: var(--blue); color: #FFFFFF; }
-table { width: 100%; border-collapse: collapse; }
-th { text-align: left; font-size: 16px; font-weight: 600; color: var(--ink-2); padding: 0 16px 10px 0; }
-td { padding: 14px 16px 14px 0; border-top: 2px solid var(--rule); vertical-align: baseline; }
-td.lab { font-size: 19px; font-weight: 700; letter-spacing: -0.02em; width: 44%; }
-td.mid { font-size: 16px; overflow-wrap: anywhere; padding-right: 0; }
-td.mid .id { color: var(--blue-ink); margin-right: 6px; }
-td.mid mark { white-space: nowrap; }
-td.empty { color: var(--ink-2); }
+/* models: one expandable section per provider, a switch per model */
+.prov { border-top: 2px solid var(--rule); }
+.prov summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; min-height: 48px; padding: 16px 0; cursor: pointer; list-style: none; border-radius: 4px; }
+.prov summary::-webkit-details-marker { display: none; }
+.prov summary::before { content: "+"; width: 1ch; font-size: 24px; font-weight: 700; color: var(--blue-ink); }
+.prov[open] summary::before { content: "\2212"; }
+.prov summary h3 { font-size: 24px; letter-spacing: -0.035em; }
+.prov summary:hover h3 { color: var(--blue-ink); }
+.prov .pcount { margin-left: auto; color: var(--ink-2); }
+.prov-body { display: grid; gap: 16px; padding: 0 0 24px; }
+.tools { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 28px; }
+.tools .field { flex: 1 1 280px; }
+.mrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 20px; padding: 14px 0; border-top: 2px solid var(--rule); }
+.mrow:last-child { padding-bottom: 0; }
+.mrow .lab { font-size: 19px; font-weight: 700; letter-spacing: -0.02em; }
+.mrow.idle .lab { color: var(--ink-2); }
+.mrow .meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; font-size: 16px; color: var(--ink-2); }
+.mrow .id { color: var(--blue-ink); overflow-wrap: anywhere; }
+.mrow .meta b { color: var(--ink); font-weight: 600; }
+.mrow .id b { color: inherit; font-weight: 700; }
+.switch:disabled { opacity: 0.45; cursor: default; }
 .diff { display: grid; gap: 4px; border-top: 2px solid var(--rule); padding-top: 16px; }
 .diff code { font: inherit; font-size: 16px; overflow-wrap: anywhere; }
 .diff .add { color: var(--blue-ink); }
@@ -240,10 +244,7 @@ body.home .status .more { display: none; }
   .page { padding: 20px 16px 72px; }
   .panel { padding: 20px 16px; }
   .lead { font-size: 17px; }
-  thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  tr { display: block; padding: 14px 0; border-top: 2px solid var(--rule); }
-  td { display: block; padding: 2px 0; border: 0; }
-  td.lab { width: auto; }
+  .prov .pcount { margin-left: 0; flex-basis: 100%; padding-left: calc(1ch + 14px); }
   .sheet { padding: 22px 18px; }
 }
 </style>
@@ -264,26 +265,55 @@ body.home .status .more { display: none; }
       <button class="btn primary" type="button" id="pending-restart">Restart now</button>
     </div>
 
-    <!-- MODELS -->
+    <!-- MODELS: sync, then every model each provider offers, with a switch per model -->
     <section class="pane" data-pane="models" aria-labelledby="h-models" hidden>
       <header class="pane-head">
         <h1 id="h-models">Models <span class="num" id="m-total"></span></h1>
-        <p class="lead">Entries in the Claude Code model picker, read from ~/.claude/settings.json.</p>
+        <p class="lead">Choose what Claude Code's model picker offers. Switches write to ~/.claude/settings.json straight away.</p>
       </header>
       <section class="panel" aria-labelledby="h-sync">
         <div class="panel-head">
           <h2 id="h-sync">Sync from upstream</h2>
           <button class="btn primary" type="button" id="sync" data-api="/api/sync">Sync models</button>
         </div>
+        <p class="note">Adds every OpenCode model you can use (the free ones, plus the paid ones once an OpenCode key is stored) and the newest version of each Muse family. Models you switched off below are skipped.</p>
         <label class="swrow" for="prune"><input type="checkbox" role="switch" class="switch" id="prune"><span>Remove stale models<small>Drop oc- entries OpenCode no longer lists and muse- entries Meta no longer lists</small></span></label>
-        <p class="note">Pulls OpenCode's free model list and the newest Muse models from Meta into the picker.</p>
         <p class="note" id="sync-when"></p>
         <div class="diff" id="diff" role="status" hidden></div>
       </section>
-      <section class="panel" aria-labelledby="h-picker">
-        <h2 id="h-picker">In the picker</h2>
-        <div class="mix" id="mix" role="group" aria-label="Model mix. Choose a backend to filter the table"></div>
-        <table data-api="/api/models"><thead><tr><th scope="col">Model</th><th scope="col">Id and context, in tokens</th></tr></thead><tbody id="mbody"></tbody></table>
+      <section class="panel" id="provs" aria-labelledby="h-provs" data-api="/api/catalog">
+        <div class="panel-head">
+          <h2 id="h-provs">By provider</h2>
+          <button class="btn" type="button" id="cat-reload">Reload lists</button>
+        </div>
+        <p class="note" id="cat-state" role="status" hidden></p>
+        <details class="prov" data-prov="meta">
+          <summary><h3>Meta</h3><span class="tint">muse-</span><span class="pcount" id="count-meta"></span></summary>
+          <div class="prov-body">
+            <p class="note">Sync keeps the newest version of each family. Older versions are listed too and can be switched on by hand.</p>
+            <p class="note" id="err-meta" hidden></p>
+            <ul id="list-meta"></ul>
+          </div>
+        </details>
+        <details class="prov" data-prov="opencode">
+          <summary><h3>OpenCode</h3><span class="tint">oc-</span><span class="pcount" id="count-opencode"></span></summary>
+          <div class="prov-body">
+            <div class="tools">
+              <label class="field" for="oc-filter">Filter<input class="inp" type="text" id="oc-filter" autocomplete="off" spellcheck="false" placeholder="Name or id"></label>
+              <label class="swrow" for="oc-free"><input type="checkbox" role="switch" class="switch" id="oc-free" checked>Free only</label>
+            </div>
+            <p class="note" id="oc-shown" role="status"></p>
+            <p class="note" id="err-opencode" hidden></p>
+            <ul id="list-opencode"></ul>
+          </div>
+        </details>
+        <details class="prov" data-prov="anthropic">
+          <summary><h3>Anthropic</h3><span class="tint">everything else</span><span class="pcount" id="count-anthropic"></span></summary>
+          <div class="prov-body">
+            <p class="note">Claude models come from Claude Code itself, so there is nothing to switch here. Listed below are any other entries your picker holds.</p>
+            <ul id="list-anthropic"></ul>
+          </div>
+        </details>
       </section>
     </section>
 
@@ -393,7 +423,8 @@ body.home .status .more { display: none; }
 /* ================= data layer =================
    Served by the router at /ui  -> live calls to /api/status, /api/keys, /api/connections,
                                    /api/models, /api/log?lines=N, /api/sync {prune, muse}, /api/restart,
-                                   /api/slots {add|delete|activate}.
+                                   /api/slots {add|delete|activate}, /api/catalog,
+                                   /api/picker {include, exclude}.
    Opened anywhere else         -> SAMPLE data below; POSTs are simulated in memory. */
 const LIVE = /^\/ui(\/|$)/.test(location.pathname);
 const DEFAULTS = { oc_host: "opencode.ai", oc_path: "/zen/v1/chat/completions", oc_models_path: "/inference/v1/models" };
@@ -406,26 +437,39 @@ const pad = n => String(n).padStart(2, "0");
 const isoLocal = d => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + "T" + pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds());
 const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 const logStamp = d => pad(d.getDate()) + "/" + MON[d.getMonth()] + "/" + d.getFullYear() + " " + pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds());
-/* Picker entries as the router's sync writes them: a human label, and a description that names the
-   source and, when the upstream lists one, the context window. [id, label, context] */
-const ocEntry = m => ({ model: "oc-" + m[0], label: m[1], description: "OpenCode free" + (m[2] ? " · " + m[2] : "") });
-const museEntry = m => ({ model: m[0], label: m[1], description: "Meta · 1M context (1,048,576)" });
-const MUSE = [["muse-wonder-1.0", "Muse Wonder 1.0"], ["muse-spark-1.3-contributor", "Muse Spark 1.3 (contributor)"], ["muse-spark-1.3", "Muse Spark 1.3"], ["muse-ember-1.1", "Muse Ember 1.1"]];
-const OC_FREE = [
-  ["beam-free", "Beam", ""], ["deepseek-v4.1-flash-free", "DeepSeek V4.1 Flash", "200K context (200,000)"],
-  ["iceman-free", "Iceman", "256K context (262,144)"], ["longcat-2.5-free", "Longcat 2.5", ""],
-  ["mimo-v2.6-flash-free", "Mimo V2.6 Flash", ""], ["subq-savant-1.4-free", "SubQ Savant 1.4", "4M context (4,194,304)"],
-  ["nemotron-3.5-super-vl-free", "Nemotron 3.5 Super VL", "1M context (1,048,576)"]
+/* What the two upstreams list in sample mode. Muse: [id, label, newest of its family].
+   OpenCode: [id, label, context]; ids ending in -free are the free tier. */
+const MUSE_CONTEXT = 1048576;
+const MUSE_ALL = [
+  ["muse-ember-1.1", "Muse Ember 1.1", 1], ["muse-ember-1.0", "Muse Ember 1.0", 0],
+  ["muse-spark-1.3", "Muse Spark 1.3", 1], ["muse-spark-1.2", "Muse Spark 1.2", 0], ["muse-spark-1.1", "Muse Spark 1.1", 0],
+  ["muse-spark-1.3-contributor", "Muse Spark 1.3 (contributor)", 1], ["muse-spark-1.2-contributor", "Muse Spark 1.2 (contributor)", 0],
+  ["muse-wonder-1.0", "Muse Wonder 1.0", 1]
 ];
+const OC_ALL = [
+  ["deepseek-v4.1-flash-free", "DeepSeek V4.1 Flash", 200000], ["flint-40b-free", "Flint 40B", 262144], ["hy4-flash-free", "Hy4 flash", 1048576],
+  ["iceman-free", "Iceman", 262144], ["mimo-v2.6-flash-free", "MiMo-V2.6-Flash", 200000], ["nemotron-3.5-super-vl-free", "Nemotron 3.5 Super VL", 1048576],
+  ["seaglass-alpha-free", "Seaglass Alpha", 1048576], ["subq-savant-1.4-free", "SubQ Savant 1.4", 4194304],
+  ["big-pickle", "Big Pickle", 200000], ["deepseek-v4-pro", "DeepSeek V4 Pro", 1000000], ["gemini-3.5-flash", "Gemini 3.5 Flash", 1048576],
+  ["glm-5.3", "GLM-5.3", 1000000], ["gpt-5-codex", "GPT-5 Codex", 400000]
+];
+/* Picker entries as the router writes them: a human label, and a description naming the source
+   and the context window, e.g. "OpenCode free · 200K context (200,000)". */
+const shortCtx = n => { for (const [u, size] of [["M", 1048576], ["K", 1024], ["M", 1e6], ["K", 1e3]]) if (n >= size && n % size === 0) return n / size + u; return Math.round(n / 1000) + "K"; };
+const describe = (source, n) => n ? source + " · " + shortCtx(n) + " context (" + n.toLocaleString("en-US") + ")" : source;
+const isFree = id => /-free$/.test(id);
+const museEntry = m => ({ model: m[0], label: m[1], description: describe("Meta", MUSE_CONTEXT) });
+const ocEntry = m => ({ model: "oc-" + m[0], label: m[1], description: describe(isFree(m[0]) ? "OpenCode free" : "OpenCode", m[2]) });
 
 const SAMPLE = {
-  keys: { meta: "sk-m…41c9", opencode: "sk-o…e07b", anthropic: "missing" },
+  keys: { meta: "sk-m…41c9", opencode: "missing", anthropic: "missing" },
   connections: Object.assign({}, DEFAULTS),
   last_sync: isoLocal(new Date(Date.now() - 74 * 60000)),
-  /* the picker starts one free model behind OpenCode, so a first sync has something to add */
-  entries: MUSE.map(museEntry).concat(OC_FREE.slice(0, -1).map(ocEntry), [{ model: "claude-opus-4-6", label: "Opus" }]),
-  upstream: OC_FREE,
-  museUpstream: MUSE,
+  /* the picker: the newest Muse models and the free OpenCode ones, less one that sync will add
+     (Nemotron) and one that was switched off by hand (Hy4), plus a hand-added Claude entry */
+  entries: MUSE_ALL.filter(m => m[2]).map(museEntry).concat(
+    OC_ALL.filter(m => isFree(m[0]) && !/^(nemotron|hy4)/.test(m[0])).map(ocEntry), [{ model: "claude-opus-4-6", label: "Opus" }]),
+  excluded: ["oc-hy4-flash-free"],
   log: (function () {
     /* timestamps relative to now, in BaseHTTPRequestHandler's format; detail lines print before their request line */
     const T = m => logStamp(new Date(Date.now() - m * 60000));
@@ -443,7 +487,7 @@ const SAMPLE = {
       R(48, MSG, 200),
       R(47, MSG, 200),
       R(46, "POST /v1/messages/count_tokens?beta=true", 200),
-      '  upstream error: host=opencode.ai/zen/v1/chat/completions model=longcat-2.5-free status=429 body={"error":{"message":"rate limited, retry in 20s"}}',
+      '  upstream error: host=opencode.ai/zen/v1/chat/completions model=iceman-free status=429 body={"error":{"message":"rate limited, retry in 20s"}}',
       R(46, MSG, 429),
       "  oc: stream ended without finish_reason, aborting so Claude Code retries",
       R(45, MSG, 502),
@@ -467,7 +511,7 @@ async function mockApi(path, opts) {
   opts = opts || {};
   const method = opts.method || "GET", route = path.split("?")[0];
   const body = opts.body ? JSON.parse(opts.body) : {};
-  await sleep(route === "/api/sync" ? 700 : 220);
+  await sleep(route === "/api/sync" || route === "/api/catalog" ? 700 : 220);
   if (Date.now() < SAMPLE.downUntil) throw new Error("router unreachable");
   if (!route.startsWith("/api/log")) SAMPLE.log.push(logStamp(new Date()) + ' "' + method + " " + path + ' HTTP/1.1" 200 -');
   const clone = o => JSON.parse(JSON.stringify(o));
@@ -490,21 +534,46 @@ async function mockApi(path, opts) {
   }
   if (route === "/api/models") return { entries: clone(SAMPLE.entries), counts: counts(SAMPLE.entries) };
   if (route === "/api/log") { const n = Math.min(500, Math.max(1, parseInt((path.split("lines=")[1] || "50"), 10) || 50)); return { lines: SAMPLE.log.slice(-n) }; }
+  if (route === "/api/catalog") {
+    /* everything each upstream lists, flagged with what the picker holds and what was switched off */
+    const picked = new Set(SAMPLE.entries.map(e => e.model)), off = new Set(SAMPLE.excluded), key = keySet(SAMPLE.keys.opencode), errors = {};
+    const flags = e => ({ in_picker: picked.has(e.model), excluded: off.has(e.model) });
+    let meta = [];
+    if (keySet(SAMPLE.keys.meta)) meta = MUSE_ALL.map(m => { const e = museEntry(m); return Object.assign(e, { context: MUSE_CONTEXT, newest: !!m[2] }, flags(e)); });
+    else errors.meta = "no Meta key stored";
+    const opencode = OC_ALL.map(m => { const e = ocEntry(m), free = isFree(m[0]); return Object.assign(e, { context: m[2] || null, free: free, usable: free || key }, flags(e)); })
+      .sort((a, b) => (a.free ? 0 : 1) - (b.free ? 0 : 1) || a.label.toLowerCase().localeCompare(b.label.toLowerCase()));
+    const anthropic = SAMPLE.entries.filter(e => !/^(muse|oc)-/.test(e.model)).map(e => Object.assign(clone(e), { in_picker: true }));
+    return { meta: meta, opencode: opencode, anthropic: anthropic, errors: errors };
+  }
+  if (route === "/api/picker") {
+    /* switch models on or off by hand; switched-off ids are remembered so sync leaves them out */
+    const made = (body.include || []).map(it => {
+      const m = it && it.model, muse = MUSE_ALL.find(v => v[0] === m);
+      if (muse) return museEntry(muse);
+      if (typeof m === "string" && /^oc-./.test(m)) return { model: m, label: it.label || m.slice(3), description: describe(isFree(m) ? "OpenCode free" : "OpenCode", typeof it.context === "number" ? it.context : 0) };
+      throw new Error("can only switch muse- and oc- models: " + JSON.stringify(m));
+    });
+    const drop = new Set((body.exclude || []).filter(i => typeof i === "string")), have = new Set(SAMPLE.entries.map(e => e.model)), out = { added: [], removed: [] };
+    SAMPLE.entries = SAMPLE.entries.filter(e => { if (drop.has(e.model)) out.removed.push(e.model); return !drop.has(e.model); });
+    made.forEach(e => { if (!have.has(e.model) && !drop.has(e.model)) { SAMPLE.entries.push(e); out.added.push(e.model); } });
+    const on = new Set(made.map(e => e.model));
+    SAMPLE.excluded = Array.from(new Set(SAMPLE.excluded.concat(Array.from(drop)))).filter(m => !on.has(m));
+    return out;
+  }
   if (route === "/api/sync") {
-    /* the free-tier list is public: the real route syncs with or without an OpenCode key.
-       {muse: true} also merges the newest Muse models, which does need the Meta key. */
-    const merge = (wanted, prefix) => {
+    /* every OpenCode model the stored key can use (the free tier needs none) and, with
+       {muse: true} and a Meta key, the newest Muse of each family; switched-off ids are skipped */
+    const off = new Set(SAMPLE.excluded), key = keySet(SAMPLE.keys.opencode);
+    const merge = (wanted, listed, prefix) => {
       const have = new Set(SAMPLE.entries.map(e => e.model)), diff = { added: [], updated: [], pruned: [] };
-      wanted.forEach(w => { if (!have.has(w.model)) { SAMPLE.entries.push(w); diff.added.push(w.model); } });
-      if (body.prune) {
-        const keep = new Set(wanted.map(w => w.model));
-        SAMPLE.entries = SAMPLE.entries.filter(e => { const stale = e.model.startsWith(prefix) && !keep.has(e.model); if (stale) diff.pruned.push(e.model); return !stale; });
-      }
+      wanted.forEach(w => { if (!have.has(w.model) && !off.has(w.model)) { SAMPLE.entries.push(w); diff.added.push(w.model); } });
+      if (body.prune) SAMPLE.entries = SAMPLE.entries.filter(e => { const stale = e.model.startsWith(prefix) && !listed.has(e.model); if (stale) diff.pruned.push(e.model); return !stale; });
       if (diff.added.length || diff.pruned.length) SAMPLE.last_sync = isoLocal(new Date());
       return diff;
     };
-    const out = { diff: merge(SAMPLE.upstream.map(ocEntry), "oc-") };
-    if (body.muse) out.muse = keySet(SAMPLE.keys.meta) ? { diff: merge(SAMPLE.museUpstream.map(museEntry), "muse-") } : { skipped: "no Meta key" };
+    const out = { diff: merge(OC_ALL.filter(m => isFree(m[0]) || key).map(ocEntry), new Set(OC_ALL.map(m => "oc-" + m[0])), "oc-") };
+    if (body.muse) out.muse = keySet(SAMPLE.keys.meta) ? { diff: merge(MUSE_ALL.filter(m => m[2]).map(museEntry), new Set(MUSE_ALL.map(m => m[0])), "muse-") } : { skipped: "no Meta key" };
     return out;
   }
   if (route === "/api/slots") {
@@ -599,11 +668,8 @@ function renderLog(pre, lines) {
 
 const $ = (s, el) => (el || document).querySelector(s);
 const $$ = (s, el) => Array.from((el || document).querySelectorAll(s));
-let STATUS = null, MODELS = null, FILTER = null, toastTimer = 0, editing = null, restarting = false;
+let STATUS = null, MODELS = null, CATALOG = null, toastTimer = 0, editing = null, restarting = false;
 const plural = (n, w) => n + " " + w + (n === 1 ? "" : "s");
-const MUSE_CTX = "1,048,576";   /* every muse-* model has this context */
-/* Context window of a picker entry: the figure in its description, e.g. "... · 200K context (200,000)". */
-const ctxOf = e => { const m = /\(([\d,]+)\)/.exec(e.description || ""); return m ? m[1] : routeOf(e.model || "") === "muse" ? MUSE_CTX : ""; };
 
 /* ---------- feedback ---------- */
 function toast(msg, kind) {
@@ -829,6 +895,7 @@ function showPane(hash) {
     window.scrollTo(0, 0);
   }
   if (name === "log") loadLog();
+  if (name === "models" && !CATALOG && !catLoading) loadCatalog();   /* two upstream fetches: only once someone looks */
   if (hash === "connections") $("#h-endpoint").scrollIntoView();
 }
 const go = pane => { if (pane !== current) location.hash = pane; };
@@ -869,6 +936,7 @@ function renderStatus() {
   const s = STATUS;
   $("#addr").textContent = $("#r-port").textContent = "127.0.0.1:" + s.port;
   $("#keys-count").textContent = SERVICES.filter(v => keySet(s.keys[v.id])).length + "/3";
+  if (!CATALOG) $("#m-total").textContent = s.models.muse + s.models.oc + s.models.other;
   $("#sync-when").textContent = s.last_sync ? "Last synced " + ago(s.last_sync).toLowerCase() + " · " + when(s.last_sync) : "Not synced yet";
   renderKeys(); renderConn();
 }
@@ -901,6 +969,7 @@ $("#key-form").addEventListener("submit", async e => {
     const r = await post("/api/keys", { service: editing.id, key: v });
     STATUS.keys[editing.id] = r.shown; renderStatus(); $("#key-sheet").close();
     markPending("The new " + editing.name + " key (" + r.shown + ") is saved. The router keeps using the old one until it restarts.");
+    if (CATALOG) loadCatalog();   /* a key changes which models can be listed and used */
     toast(editing.name + " key saved · " + r.shown);
   } catch (ex) { $("#ks-err").textContent = ex.message; $("#ks-err").hidden = false; }
   btn.disabled = false; btn.textContent = "Save key";
@@ -993,29 +1062,88 @@ $("#conn-form").addEventListener("submit", async e => {
   btn.disabled = false;
 });
 
-/* ---------- models: mix bar (doubles as the filter), table, sync ---------- */
-const SERIES = [["muse", "muse-", "Meta"], ["oc", "oc-", "OpenCode"], ["other", "", "Anthropic"]];
-function renderModels() {
-  const c = MODELS.counts;
-  if (FILTER && !c[FILTER]) FILTER = null;
-  $("#m-total").textContent = c.muse + c.oc + c.other;
-  $("#mix").innerHTML = SERIES.map(([k, pre, up]) => c[k] ? '<button type="button" data-f="' + k + '" aria-pressed="' + (FILTER === k) + '" style="flex:' + c[k] + ' 1 0" title="' + plural(c[k], (pre || "other") + " model") + ", routed to " + up + '"><i></i><span><b>' + up + "</b> " + c[k] + "</span></button>" : "").join("");
-  renderRows();
+/* ---------- models: a section per provider, a switch per model, sync ----------
+   /api/catalog lists everything Meta and OpenCode offer (it asks both, so it can take a few
+   seconds) with in_picker / excluded flags. A switch posts to /api/picker at once: on adds the
+   model to the picker, off removes it and makes sync leave it out. If a provider's list can't be
+   fetched, its section falls back to what the picker itself holds, so those can still be
+   switched off. Which sections are open, and the free-only choice, are remembered per browser. */
+const PROVS = [["meta", "muse", 5], ["opencode", "oc", 3], ["anthropic", "other", 0]];   /* catalog key, route, id prefix length */
+let catLoading = false;
+const PREFS = (function () { try { return JSON.parse(localStorage.getItem("mlaude.models")) || {}; } catch (e) { return {}; } })();
+const savePrefs = () => { try { localStorage.setItem("mlaude.models", JSON.stringify(PREFS)); } catch (e) { /* storage blocked: the choice just isn't remembered */ } };
+PREFS.open = Object.assign({ meta: true }, PREFS.open);
+$$(".prov").forEach(d => {
+  d.open = !!PREFS.open[d.dataset.prov];
+  d.addEventListener("toggle", () => { PREFS.open[d.dataset.prov] = d.open; savePrefs(); });
+});
+$("#oc-free").checked = PREFS.free !== false;
+const fmt = n => typeof n === "number" ? n.toLocaleString("en-US") : "";
+/* a picker entry as a catalog row, for a provider whose list could not be fetched */
+const fromPicker = e => { const m = /\(([\d,]+)\)/.exec(e.description || ""); return { model: e.model, label: e.label || e.model, description: e.description, context: m ? Number(m[1].replace(/,/g, "")) : null, free: isFree(e.model), usable: true, in_picker: true, excluded: false }; };
+async function loadCatalog() {
+  catLoading = true; renderCatalog();
+  const [c] = await Promise.all([api("/api/catalog").catch(ex => ({ errors: { meta: ex.message, opencode: ex.message } })), loadModels().catch(() => {})]);
+  c.errors = c.errors || {};
+  const mine = MODELS ? MODELS.entries.filter(e => typeof e.model === "string") : [];
+  PROVS.forEach(([p, route]) => { if (c.errors[p] || !Array.isArray(c[p])) c[p] = mine.filter(e => routeOf(e.model) === route).map(fromPicker); });
+  CATALOG = c; catLoading = false; renderCatalog();
 }
-function renderRows() {
-  const rows = MODELS.entries.filter(e => !FILTER || routeOf(e.model || "") === FILTER);
-  $("#mbody").innerHTML = rows.length ? rows.map(e => {
-    const id = e.model || "", r = routeOf(id), cut = (SERIES.find(v => v[0] === r) || [0, ""])[1].length;
-    const ctx = ctxOf(e);
-    return "<tr" + (e.description ? ' title="' + esc(e.description) + '"' : "") + '><td class="lab">' + esc(e.label || id) + '</td><td class="mid"><span class="id"><b>' + esc(id.slice(0, cut)) + "</b>" + esc(id.slice(cut)) + "</span>" + (ctx ? ' <mark class="hl">' + esc(ctx) + "</mark>" : "") + "</td></tr>";
-  }).join("") : '<tr><td colspan="2" class="empty">No models from this backend.</td></tr>';
+function rowHTML(p, cut, i) {
+  const id = i.model, name = esc(i.label || id), words = [];
+  if (i.context) words.push(fmt(i.context) + " tokens");
+  if (i.newest) words.push('<mark class="hl">newest</mark>');
+  if (p === "opencode") words.push(i.free ? "free" : "paid");
+  if (i.excluded && !i.in_picker) words.push("<b>off, sync skips it</b>");
+  if (i.usable === false) words.push('<a href="#keys">needs an OpenCode key</a>');
+  return '<li class="mrow' + (i.in_picker ? "" : " idle") + '"' + (i.description ? ' title="' + esc(i.description) + '"' : "") + '><div><p class="lab">' + name + '</p><p class="meta"><span class="id"><b>' + esc(id.slice(0, cut)) + "</b>" + esc(id.slice(cut)) + "</span>" + words.map(w => "<span>" + w + "</span>").join("") + "</p></div>" +
+    (p === "anthropic" ? "" : '<input type="checkbox" role="switch" class="switch" data-prov="' + p + '" data-model="' + esc(id) + '" aria-label="' + name + ' in the picker"' + (i.in_picker ? " checked" : "") + (i.usable === false && !i.in_picker ? " disabled" : "") + ">") + "</li>";
 }
-function setFilter(f) {
-  FILTER = FILTER === f ? null : f;
-  $$("#mix button").forEach(b => b.setAttribute("aria-pressed", b.dataset.f === FILTER));
-  renderRows();
+function renderCatalog() {
+  const state = $("#cat-state"), held = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.model : "";
+  state.hidden = !catLoading; state.textContent = catLoading ? "Loading the model lists from Meta and OpenCode…" : "";
+  $("#cat-reload").disabled = catLoading;
+  if (!CATALOG) { PROVS.forEach(([p]) => { $("#count-" + p).textContent = catLoading ? "loading" : ""; }); return; }
+  const q = $("#oc-filter").value.trim().toLowerCase(), freeOnly = $("#oc-free").checked;
+  let total = 0;
+  PROVS.forEach(([p, , cut]) => {
+    const all = CATALOG[p], on = all.filter(i => i.in_picker).length, err = CATALOG.errors[p];
+    total += on;
+    $("#count-" + p).textContent = p === "anthropic" || err ? on + " in picker" : on + " of " + all.length + " in picker";
+    let shown = all;
+    if (p === "opencode") {
+      /* free only still lists paid models that are in the picker, so nothing in use is hidden */
+      shown = all.filter(i => (!freeOnly || i.free || i.in_picker) && (!q || (i.label || "").toLowerCase().includes(q) || i.model.toLowerCase().includes(q)));
+      $("#oc-shown").textContent = "Showing " + shown.length + " of " + all.length + (freeOnly ? ": the free models, plus any paid ones already in the picker." : ".");
+    }
+    if (p !== "anthropic") {
+      $("#err-" + p).hidden = !err;
+      $("#err-" + p).innerHTML = err ? '<mark class="alert">List unavailable</mark> ' + esc(err) + ". Showing what the picker holds." : "";
+    }
+    $("#list-" + p).innerHTML = shown.length ? shown.map(i => rowHTML(p, cut, i)).join("")
+      : '<li class="mrow"><p class="meta">' + (all.length ? "No model matches." : p === "anthropic" ? "No other entries in the picker." : "Nothing from this provider in the picker.") + "</p></li>";
+  });
+  $("#m-total").textContent = total;
+  if (held) { const box = $$("#provs input[data-model]").find(b => b.dataset.model === held); if (box) box.focus(); }
 }
-$("#mix").addEventListener("click", e => { const b = e.target.closest("[data-f]"); if (b) setFilter(b.dataset.f); });
+$("#provs").addEventListener("change", async e => {
+  const box = e.target.closest("input[data-model]");
+  if (!box || !CATALOG) return;
+  const item = CATALOG[box.dataset.prov].find(i => i.model === box.dataset.model);
+  if (!item) return;
+  if (item.busy) { box.checked = item.in_picker; return; }
+  const on = box.checked, was = { in_picker: item.in_picker, excluded: item.excluded };
+  item.busy = true; item.in_picker = on; item.excluded = !on; renderCatalog();   /* optimistic */
+  try {
+    await post("/api/picker", on ? { include: [{ model: item.model, label: item.label, context: item.context }], exclude: [] } : { include: [], exclude: [item.model] });
+    toast(item.label + (on ? " is in the picker" : " switched off"));
+    loadStatus().catch(() => {});
+  } catch (ex) { Object.assign(item, was); toast("Couldn't change " + item.label + ": " + ex.message, "bad"); }
+  item.busy = false; renderCatalog();
+});
+$("#oc-filter").addEventListener("input", renderCatalog);
+$("#oc-free").addEventListener("change", e => { PREFS.free = e.target.checked; savePrefs(); renderCatalog(); });
+$("#cat-reload").addEventListener("click", loadCatalog);
 const changes = d => d ? d.added.length + d.updated.length + d.pruned.length : 0;
 /* One upstream's part of a sync result: {diff} | {skipped} | {error}. */
 function diffHTML(name, r) {
@@ -1033,7 +1161,7 @@ $("#sync").addEventListener("click", async () => {
     const n = changes(r.diff) + changes(r.muse && r.muse.diff);
     out.innerHTML = diffHTML("OpenCode", { diff: r.diff }) + diffHTML("Meta", r.muse);
     out.hidden = false;
-    await Promise.all([loadStatus(), loadModels()]);
+    await Promise.all([loadStatus(), loadCatalog()]);
     if (r.muse && r.muse.error) toast("Muse sync failed: " + r.muse.error, "bad");
     else toast(n ? "Synced · " + plural(n, "change") : "Models already up to date");
   } catch (ex) { toast("Sync failed: " + ex.message, "bad"); }
@@ -1069,10 +1197,10 @@ async function doRestart() {
 
 /* ---------- boot ---------- */
 async function loadStatus() { STATUS = await api("/api/status"); renderStatus(); }
-async function loadModels() { MODELS = await api("/api/models"); renderModels(); }
+async function loadModels() { MODELS = await api("/api/models"); }
 async function refreshAll() {
   try { await loadStatus(); setState("up"); } catch (ex) { setState("down"); return; }
-  await Promise.all([loadModels(), loadLog(), loadSlots()]).catch(ex => toast(ex.message, "bad"));
+  await Promise.all([CATALOG ? loadCatalog() : loadModels(), loadLog(), loadSlots()]).catch(ex => toast(ex.message, "bad"));
 }
 $("#sample-note").hidden = LIVE;
 showPane(location.hash.slice(1));
